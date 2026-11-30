@@ -1,81 +1,134 @@
+x-mosquitto: &mosquitto
+  image: eclipse-mosquitto:2
+  restart: unless-stopped
+  stop_grace_period: 15s          
+  healthcheck:
+    test: ["CMD-SHELL", "mosquitto_pub -h 127.0.0.1 -p 1883 -t healthcheck/ping -m ok -q 1 || exit 1"]
+    interval: 5s
+    timeout: 3s
+    retries: 3
+    start_period: 5s
+
 services:
   mosquitto-norte:
-    image: eclipse-mosquitto:2
+    <<: *mosquitto
+    container_name: mosquitto-norte
     volumes:
-      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto-norte.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto-norte-data:/mosquitto/data
     restart: unless-stopped
+    networks: [zone-north-net, fog-backbone-net]
 
   mosquitto-sul:
-    image: eclipse-mosquitto:2
+    <<: *mosquitto
+    container_name: mosquitto-sul
     volumes:
-      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto-sul.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto-sul-data:/mosquitto/data
     restart: unless-stopped
+    networks: [zone-south-net, fog-backbone-net]
 
   mosquitto-centro:
-    image: eclipse-mosquitto:2
+    <<: *mosquitto
+    container_name: mosquitto-centro
     volumes:
-      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto-centro.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto-centro-data:/mosquitto/data
     restart: unless-stopped
+    networks: [zone-center-net, fog-backbone-net]
 
   g2-norte:
     build: .
-    command: python -m main.py
+    container_name: g2-norte
+    command: python main.py
+    init: true
     environment:
       NODE_ID: node-norte
       ZONE_ID: norte
-      REGISTRY_ADDR: registry:5000
+      REGISTRY_ADDR: service-registry-norte:8500
       MQTT_HOST: mosquitto-norte
     depends_on:
-      - mosquitto-norte
-    restart: on-failure
+      mosquitto-norte: { condition: service_healthy }
+    restart:  unless-stopped
+    networks: [zone-north-net, fog-backbone-net]
 
   g2-sul:
     build: .
-    command: python -m main.py
+    container_name: g2-sul
+    command: python main.py
+    init: true
     environment:
       NODE_ID: node-sul
       ZONE_ID: sul
-      REGISTRY_ADDR: registry:5000
+      REGISTRY_ADDR: service-registry-sul:8500
       MQTT_HOST: mosquitto-sul
     depends_on:
-      - mosquitto-sul
-    restart: on-failure
+      mosquitto-sul: { condition: service_healthy }
+    restart: unless-stopped
+    networks: [zone-south-net, fog-backbone-net]
 
   g2-centro:
     build: .
-    command: python -m main.py
+    container_name: g2-centro
+    command: python main.py   
     environment:
       NODE_ID: node-centro
       ZONE_ID: centro
-      REGISTRY_ADDR: registry:5000
+      REGISTRY_ADDR: service-registry-centro:8500
       MQTT_HOST: mosquitto-centro
     depends_on:
-      - mosquitto-centro
-    restart: on-failure
+      mosquitto-centro: { condition: service_healthy }
+    restart: unless-stopped
+    networks: [zone-center-net, fog-backbone-net]
 
+  # Simulam a cidade: ficam nas três redes de zona (nunca no backbone).
   sensores:
     build: .
+    container_name: sensores
     command: python sensores.py
     depends_on:
-      - mosquitto-norte
-      - mosquitto-sul
-      - mosquitto-centro
-      - g2-norte
-      - g2-sul
-      - g2-centro
+      mosquitto-norte: { condition: service_healthy }
+      mosquitto-sul: { condition: service_healthy }
+      mosquitto-centro: { condition: service_healthy }
+      g2-norte: { condition: service_started }
+      g2-sul: { condition: service_started }
+      g2-centro: { condition: service_started }
     restart: "no"
+    networks: [zone-north-net, zone-south-net, zone-center-net]
 
   subscriber:
     build: .
+    container_name: subscriber
     command: python subscriber.py
     depends_on:
-      - mosquitto-norte
-      - mosquitto-sul
-      - mosquitto-centro
-    restart: on-failure
+      mosquitto-norte: { condition: service_healthy }
+      mosquitto-sul: { condition: service_healthy }
+      mosquitto-centro: { condition: service_healthy }
+    restart: unless-stopped
+    networks: [zone-north-net, zone-south-net, zone-center-net]
+
+  # Teste dos sensores
+  # Sensor que fica vivo (demo de Keep Alive / Last Will).
+  # Sobe com: docker compose --profile demo up -d sensor-vivo
+  sensor-vivo:
+    build: .
+    container_name: sensor-vivo
+    command: python sensor_vivo.py
+    profiles: ["demo"]
+    environment:
+      MQTT_HOST: mosquitto-sul
+      ZONE_ID: zona-sul-jf
+      SENSOR_ID: sensor-rio-01
+    depends_on:
+      mosquitto-sul: { condition: service_healthy }
+    restart: "no"
+    networks: [zone-south-net]
+
+networks:
+  zone-north-net: {}
+  zone-south-net: {}
+  zone-center-net: {}     
+  fog-backbone-net: {}
 
 volumes:
   mosquitto-norte-data:
