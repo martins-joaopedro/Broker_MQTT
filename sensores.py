@@ -20,7 +20,8 @@ def endereco(zona):
 
 
 QTD = int(os.getenv("QTD", 49))   # quantidade de eventos normais
-RUN = int(time.time())            # evita ids repetidos entre execucoes
+RUN = 1796079602            # pra testar
+#RUN = int(time.time())     # evita ids repetidos entre execucoes
 
 
 def evento(i, zona, status="NORMAL"):
