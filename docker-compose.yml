@@ -4,6 +4,8 @@ services:
   mosquitto-norte:
     image: eclipse-mosquitto:2
     restart: unless-stopped
+    ports:
+      - "1883:1883"
     volumes:
       - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto-norte-data:/mosquitto/data
@@ -11,6 +13,8 @@ services:
   mosquitto-sul:
     image: eclipse-mosquitto:2
     restart: unless-stopped
+    ports:
+      - "1884:1883"
     volumes:
       - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto-sul-data:/mosquitto/data
@@ -18,11 +22,13 @@ services:
   mosquitto-centro:
     image: eclipse-mosquitto:2
     restart: unless-stopped
+    ports:
+      - "1885:1883"
     volumes:
       - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto-centro-data:/mosquitto/data
 
-  # ===== Serviço ponte do G2 (um por zona) =====
+  # ===== Servico ponte do G2 (um por zona) =====
   g2-norte:
     build: .
     restart: unless-stopped
@@ -56,32 +62,15 @@ services:
     depends_on:
       - mosquitto-centro
 
-  # ===== Simuladores de teste =====
-  subscriber-norte:
+  # ===== Subscriber  =====
+  # Um unico subscriber: ele simula G3 e G7 e conecta nos tres Mosquitto
+  subscriber:
     build: .
     command: python subscriber.py
     restart: on-failure
-    environment:
-      MQTT_HOST: mosquitto-norte
     depends_on:
       - mosquitto-norte
-
-  subscriber-sul:
-    build: .
-    command: python subscriber.py
-    restart: on-failure
-    environment:
-      MQTT_HOST: mosquitto-sul
-    depends_on:
       - mosquitto-sul
-
-  subscriber-centro:
-    build: .
-    command: python subscriber.py
-    restart: on-failure
-    environment:
-      MQTT_HOST: mosquitto-centro
-    depends_on:
       - mosquitto-centro
 
 volumes:
