@@ -1,81 +1,88 @@
 services:
+
+  # ===== Mosquitto (um por zona) =====
   mosquitto-norte:
     image: eclipse-mosquitto:2
+    restart: unless-stopped
     volumes:
       - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto-norte-data:/mosquitto/data
-    restart: unless-stopped
 
   mosquitto-sul:
     image: eclipse-mosquitto:2
+    restart: unless-stopped
     volumes:
       - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto-sul-data:/mosquitto/data
-    restart: unless-stopped
 
   mosquitto-centro:
     image: eclipse-mosquitto:2
+    restart: unless-stopped
     volumes:
       - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto-centro-data:/mosquitto/data
-    restart: unless-stopped
 
+  # ===== Serviço ponte do G2 (um por zona) =====
   g2-norte:
     build: .
-    command: python -m main.py
+    restart: unless-stopped
+    stop_grace_period: 15s
     environment:
       NODE_ID: node-norte
       ZONE_ID: norte
-      REGISTRY_ADDR: registry:5000
       MQTT_HOST: mosquitto-norte
     depends_on:
       - mosquitto-norte
-    restart: on-failure
 
   g2-sul:
     build: .
-    command: python -m main.py
+    restart: unless-stopped
+    stop_grace_period: 15s
     environment:
       NODE_ID: node-sul
       ZONE_ID: sul
-      REGISTRY_ADDR: registry:5000
       MQTT_HOST: mosquitto-sul
     depends_on:
       - mosquitto-sul
-    restart: on-failure
 
   g2-centro:
     build: .
-    command: python -m main.py
+    restart: unless-stopped
+    stop_grace_period: 15s
     environment:
       NODE_ID: node-centro
       ZONE_ID: centro
-      REGISTRY_ADDR: registry:5000
       MQTT_HOST: mosquitto-centro
     depends_on:
       - mosquitto-centro
-    restart: on-failure
 
-  sensores:
-    build: .
-    command: python sensores.py
-    depends_on:
-      - mosquitto-norte
-      - mosquitto-sul
-      - mosquitto-centro
-      - g2-norte
-      - g2-sul
-      - g2-centro
-    restart: "no"
-
-  subscriber:
+  # ===== Simuladores de teste =====
+  subscriber-norte:
     build: .
     command: python subscriber.py
+    restart: on-failure
+    environment:
+      MQTT_HOST: mosquitto-norte
     depends_on:
       - mosquitto-norte
-      - mosquitto-sul
-      - mosquitto-centro
+
+  subscriber-sul:
+    build: .
+    command: python subscriber.py
     restart: on-failure
+    environment:
+      MQTT_HOST: mosquitto-sul
+    depends_on:
+      - mosquitto-sul
+
+  subscriber-centro:
+    build: .
+    command: python subscriber.py
+    restart: on-failure
+    environment:
+      MQTT_HOST: mosquitto-centro
+    depends_on:
+      - mosquitto-centro
 
 volumes:
   mosquitto-norte-data:

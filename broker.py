@@ -1,60 +1,130 @@
-import json, os, queue, threading, time, itertools
+import json
+import signal
+import threading
+
 import paho.mqtt.client as mqtt
 
-HOST = os.getenv("MQTT_HOST", "localhost")
-PORT = int(os.getenv("MQTT_PORT", 1883))
-DELAY = float(os.getenv("DELIVERY_DELAY", 0.5))  # simula entrega lenta para a fila acumular
-
-PRIO = {"CRITICAL_ALERT": 0, "WARNING": 1, "NORMAL": 2}
-CAMPOS = ["event_id", "sensor_id", "zone_id", "metric_type", "value", "unit", "timestamp", "status"]
-
-fila = queue.PriorityQueue(maxsize=1000)  # thread-safe
-ordem = itertools.count()                 # desempate FIFO entre prioridades iguais
-vistos = set()                            # deduplicação (sem limite, por enquanto)
-
-def on_connect(client, userdata, flags, reason_code, properties):
-    print("Broker conectado, assinando smartcity/#", flush=True)
-    client.subscribe("smartcity/#", qos=1)
-
-def on_message(client, userdata, msg):
-    try:
-        ev = json.loads(msg.payload)
-        assert all(c in ev for c in CAMPOS) and ev["status"] in PRIO
-    except Exception:
-        print("INVALIDO descartado:", msg.payload[:60], flush=True)
-        return
-    
-    if ev["event_id"] in vistos:
-        print("DUPLICADO descartado:", ev["event_id"], flush=True)
-        return
-    
-    vistos.add(ev["event_id"])
-    
-    try:
-        fila.put_nowait((PRIO[ev["status"]], next(ordem), ev))
-    except queue.Full:
-        print("FILA CHEIA, descartado:", ev["event_id"], flush=True)
-
-# vai ser para os outros grupos
-def entregar(client):
-    while True:
-        _, _, ev = fila.get()  # bloqueia até ter item; sai o mais prioritário
-        topico = f"entrega/{ev['zone_id']}/{ev['metric_type']}"
-        client.publish(topico, json.dumps(ev), qos=1)
-        print(f"ENTREGUE [{ev['status']}] {ev['event_id']}", flush=True)
-        time.sleep(DELAY)
+from event_queue import EventQueue
+from events import evento_valido
+from metrics import Metrics
 
 
-client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-client.on_connect = on_connect
-client.on_message = on_message
+class Broker:
+    """Serviço ponte do G2: assina o Mosquitto, valida, deduplica, prioriza e republica."""
 
-while True:  # espera o Mosquitto subir
-    try:
-        client.connect(HOST, PORT)
-        break
-    except OSError:
-        time.sleep(1)
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.metrics = Metrics()
+        self.fila = EventQueue(cfg.max_fila, cfg.max_vistos, self.metrics)
+        self._parar = threading.Event()
 
-threading.Thread(target=entregar, args=(client,), daemon=True).start()
-client.loop_forever()
+        # client_id fixo + clean_session=False: o Mosquitto guarda o que chegar enquanto estivermos fora
+        self.client = mqtt.Client(
+            mqtt.CallbackAPIVersion.VERSION2,
+            client_id=cfg.node_id,
+            clean_session=False,
+        )
+        self.client.on_connect = self._on_connect
+        self.client.on_message = self._on_message
+        self.client.reconnect_delay_set(1, 30)
+
+    # ---------- MQTT ----------
+    def _on_connect(self, client, userdata, flags, reason_code, properties):
+        if reason_code.is_failure:
+            print("Falha na conexão MQTT:", reason_code, flush=True)
+            return
+        print(f"{self.cfg.node_id} conectado. Assinando {self.cfg.sub_topic}", flush=True)
+        client.subscribe(self.cfg.sub_topic, qos=1)
+
+    def _on_message(self, client, userdata, msg):
+        if self._parar.is_set():
+            return
+
+        self.metrics.inc("recebidas")
+
+        try:
+            evento = json.loads(msg.payload)
+            if not evento_valido(evento):
+                raise ValueError("campos ou valores inválidos")
+        except (ValueError, TypeError):  # JSONDecodeError e UnicodeDecodeError herdam de ValueError
+            print("MENSAGEM INVALIDA:", msg.payload[:60], flush=True)
+            self.metrics.inc("invalidas")
+            return
+
+        self.fila.add(evento)
+
+    # ---------- Entrega ----------
+    def _entregar(self):
+        while True:
+            evento = self.fila.get(timeout=0.5)
+            if evento is None:
+                if self.fila.esvaziada:
+                    break
+                continue
+
+            self._publicar(evento)
+            # Durante o shutdown o evento está setado, então não espera e esvazia rápido
+            self._parar.wait(self.cfg.delivery_delay)
+
+        print("Fila processada. Consumidor encerrado.", flush=True)
+
+    def _publicar(self, evento):
+        topico = f"entrega/{evento['zone_id']}/{evento['metric_type']}"
+        try:
+            info = self.client.publish(topico, json.dumps(evento), qos=1)
+            info.wait_for_publish(timeout=5)
+        except (OSError, RuntimeError) as erro:
+            print("ERRO NA PUBLICAÇÃO:", erro, flush=True)
+            self.metrics.inc("descartadas")
+            return
+
+        if info.is_published():
+            print(f"ENTREGOU [{evento['status']}] {evento['event_id']}", flush=True)
+            self.metrics.inc("entregues")
+        else:
+            print("FALHA NA ENTREGA:", evento["event_id"], flush=True)
+            self.metrics.inc("descartadas")
+
+    # ---------- Ciclo de vida ----------
+    def _conectar(self) -> bool:
+        while not self._parar.is_set():
+            try:
+                self.client.connect(self.cfg.mqtt_host, self.cfg.mqtt_port)
+                return True
+            except OSError:
+                print("Aguardando Mosquitto...", flush=True)
+                self._parar.wait(1)
+        return False
+
+    def _on_signal(self, signum, frame):
+        if not self._parar.is_set():
+            print("Iniciando desligamento gracioso...", flush=True)
+            self._parar.set()
+
+    def _encerrar(self, consumidora):
+        print("Aguardando processamento da fila...", flush=True)
+        self.fila.close()
+        consumidora.join(timeout=self.cfg.shutdown_timeout)
+        if consumidora.is_alive():
+            print("Tempo limite atingido. Ainda há eventos pendentes.", flush=True)
+
+        self.client.disconnect()
+        self.client.loop_stop()
+        print("Métricas finais:", {**self.metrics.snapshot(), "tamanho_fila": self.fila.size()}, flush=True)
+        print(f"{self.cfg.node_id} encerrado.", flush=True)
+
+    def run(self):
+        signal.signal(signal.SIGTERM, self._on_signal)
+        signal.signal(signal.SIGINT, self._on_signal)
+
+        if not self._conectar():
+            return
+
+        consumidora = threading.Thread(target=self._entregar, name="entrega", daemon=True)
+        consumidora.start()
+        self.client.loop_start()
+
+        try:
+            self._parar.wait()
+        finally:
+            self._encerrar(consumidora)
