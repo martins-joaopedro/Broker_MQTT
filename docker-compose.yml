@@ -1,27 +1,83 @@
 services:
-  mosquitto:
+  mosquitto-norte:
     image: eclipse-mosquitto:2
-    ports: ["1883:1883"]
     volumes:
-      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto-norte-data:/mosquitto/data
+    restart: unless-stopped
 
-  broker:
+  mosquitto-sul:
+    image: eclipse-mosquitto:2
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto-sul-data:/mosquitto/data
+    restart: unless-stopped
+
+  mosquitto-centro:
+    image: eclipse-mosquitto:2
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto-centro-data:/mosquitto/data
+    restart: unless-stopped
+
+  g2-norte:
     build: .
-    command: python broker.py
-    environment: { MQTT_HOST: mosquitto, DELIVERY_DELAY: "0.5" }
-    depends_on: [mosquitto]
+    command: python -m main.py
+    environment:
+      NODE_ID: node-norte
+      ZONE_ID: norte
+      REGISTRY_ADDR: registry:5000
+      MQTT_HOST: mosquitto-norte
+    depends_on:
+      - mosquitto-norte
     restart: on-failure
+
+  g2-sul:
+    build: .
+    command: python -m main.py
+    environment:
+      NODE_ID: node-sul
+      ZONE_ID: sul
+      REGISTRY_ADDR: registry:5000
+      MQTT_HOST: mosquitto-sul
+    depends_on:
+      - mosquitto-sul
+    restart: on-failure
+
+  g2-centro:
+    build: .
+    command: python -m main.py
+    environment:
+      NODE_ID: node-centro
+      ZONE_ID: centro
+      REGISTRY_ADDR: registry:5000
+      MQTT_HOST: mosquitto-centro
+    depends_on:
+      - mosquitto-centro
+    restart: on-failure
+
+  sensores:
+    build: .
+    command: python sensores.py
+    depends_on:
+      - mosquitto-norte
+      - mosquitto-sul
+      - mosquitto-centro
+      - g2-norte
+      - g2-sul
+      - g2-centro
+    restart: "no"
 
   subscriber:
     build: .
     command: python subscriber.py
-    environment: { MQTT_HOST: mosquitto }
-    depends_on: [mosquitto]
+    depends_on:
+      - mosquitto-norte
+      - mosquitto-sul
+      - mosquitto-centro
     restart: on-failure
 
-  publisher:
-    build: .
-    command: python publisher.py
-    environment: { MQTT_HOST: mosquitto }
-    depends_on: [broker, subscriber]
-    restart: "no"
+volumes:
+  mosquitto-norte-data:
+  mosquitto-sul-data:
+  mosquitto-centro-data:

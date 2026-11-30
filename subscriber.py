@@ -1,21 +1,67 @@
-import json, os, time
+
+import json
+import time
 import paho.mqtt.client as mqtt
 
-def on_connect(c, u, f, rc, p):
-    c.subscribe("entrega/#", qos=1)
-    print("Consumidor assinando entrega/#", flush=True)
+BROKERS = [
+    "mosquitto-norte",
+    "mosquitto-sul",
+    "mosquitto-centro"
+]
 
-def on_message(c, u, msg):
-    ev = json.loads(msg.payload)
-    print(f"RECEBI [{ev['status']}] {ev['event_id']}", flush=True)
+CONSUMIDORES = ["G3", "G7"]
 
-c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-c.on_connect, c.on_message = on_connect, on_message
+def on_connect(client, userdata, flags, reason_code, properties):
+    client.subscribe("entrega/#", qos=1)
+    print(
+        f"{userdata} conectado e assinando entrega/#",
+        flush=True
+    )
 
-while True:
+def on_message(client, userdata, msg):
     try:
-        c.connect(os.getenv("MQTT_HOST", "localhost"), 1883)
-        break
-    except OSError:
+        ev = json.loads(msg.payload)
+        print(
+            f"{userdata} RECEBEU [{ev['status']}] "
+            f"{ev['event_id']} pelo tópico {msg.topic}",
+            flush=True
+        )
+    except (json.JSONDecodeError, KeyError):
+        print(f"{userdata} recebeu mensagem inválida", flush=True)
+
+def conectar(consumer, host):
+    client = mqtt.Client(
+        mqtt.CallbackAPIVersion.VERSION2,
+        client_id=f"{consumer}-{host}",
+        userdata=consumer
+    )
+
+    client.on_connect = on_connect
+    client.on_message = on_message
+
+    while True:
+        try:
+            client.connect(host, 1883)
+            client.loop_start()
+            print(f"{consumer} conectado ao {host}", flush=True)
+            return client
+        except OSError:
+            print(f"Falha na conexão de {consumer} com {host}", flush=True)
+            time.sleep(1)
+
+clientes = []
+
+# Cada consumidor se conecta aos três brokers
+for consumer in CONSUMIDORES:
+    for host in BROKERS:
+        clientes.append(conectar(consumer, host))
+
+print("G3 e G7 estão consumindo mensagens.", flush=True)
+
+try:
+    while True:
         time.sleep(1)
-c.loop_forever()
+except KeyboardInterrupt:
+    for client in clientes:
+        client.loop_stop()
+        client.disconnect()
