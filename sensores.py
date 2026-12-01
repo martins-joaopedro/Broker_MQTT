@@ -64,7 +64,7 @@ for i in range(1, 50):
     pub(evento(i))
 
 # 2) Critico com id novo, para um broker que ja tem fila (deve furar a fila)
-z = destino[1]: deve furar a fila do broker da zona
+z = destino[1]  # deve furar a fila do broker da zona
 pub(evento(1000, z, "CRITICAL_ALERT"), z)
 
 # 3) Duplicado: mesmo id, MESMO broker (a deduplicacao e por instancia)
