@@ -26,7 +26,7 @@ from mqtt_utils import (
 
 HOST = os.getenv("MQTT_HOST", "localhost")
 PORTA = int(os.getenv("MQTT_PORT", "1883"))
-ZONE_ID = os.getenv("ZONE_ID", "sul")
+ZONE_ID = os.getenv("ZONE_ID", "zona-sul-jf")
 SENSOR_ID = os.getenv("SENSOR_ID", "sensor-rio-01")
 INTERVALO = float(os.getenv("INTERVALO", "2"))
 

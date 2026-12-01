@@ -35,6 +35,8 @@ services:
   mosquitto-centro:
     <<: *mosquitto
     container_name: mosquitto-centro
+    ports:
+      - "1885:1883"
     volumes:
       - ./mosquitto-centro.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto-centro-data:/mosquitto/data
@@ -126,7 +128,7 @@ services:
     profiles: ["demo"]
     environment:
       MQTT_HOST: mosquitto-sul
-      ZONE_ID: sul
+      ZONE_ID: zona-sul-jf
       SENSOR_ID: sensor-rio-01
     depends_on:
       mosquitto-sul: {condition: service_healthy}

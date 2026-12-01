@@ -88,7 +88,11 @@ class Broker:
                     break
                 continue
 
-            self._publicar(evento)
+            try:
+                self._publicar(evento)
+            except Exception as erro:  # a thread de entrega nunca pode morrer
+                print(f"ERRO INESPERADO ao entregar {evento.get('event_id')}: {erro!r}", flush=True)
+                self.metrics.inc("descartadas")
             if not self._parar.is_set() and self.cfg.delivery_delay:
                 self._parar.wait(self.cfg.delivery_delay)
 
@@ -112,6 +116,11 @@ class Broker:
                     self.metrics.inc("entregues")
                     return True
                 raise TimeoutError("confirmação MQTT não recebida dentro do prazo")
+            except ValueError as erro:
+                # Tópico/payload inválido: retentar não adianta, descarta já.
+                print(f"EVENTO DESCARTADO (tópico inválido) {evento['event_id']}: {erro}", flush=True)
+                self.metrics.inc("descartadas")
+                return False
             except (OSError, RuntimeError, TimeoutError) as erro:
                 print(
                     f"Falha na publicação ({tentativa}/{self.cfg.publish_retries}) "
