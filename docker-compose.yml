@@ -10,9 +10,15 @@ x-mosquitto: &mosquitto
     start_period: 5s
 
 services:
+
+  # ===== Mosquitto (um por zona) =====
   mosquitto-norte:
     <<: *mosquitto
     container_name: mosquitto-norte
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
     volumes:
       - ./mosquitto-norte.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto-norte-data:/mosquitto/data
@@ -20,8 +26,10 @@ services:
     networks: [zone-north-net, fog-backbone-net]
 
   mosquitto-sul:
-    <<: *mosquitto
-    container_name: mosquitto-sul
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    ports:
+      - "1884:1883"
     volumes:
       - ./mosquitto-sul.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto-sul-data:/mosquitto/data
@@ -37,6 +45,7 @@ services:
     restart: unless-stopped
     networks: [zone-center-net, fog-backbone-net]
 
+  # ===== Servico ponte do G2 (um por zona) =====
   g2-norte:
     build: .
     container_name: g2-norte
@@ -100,6 +109,7 @@ services:
     build: .
     container_name: subscriber
     command: python subscriber.py
+    restart: on-failure
     depends_on:
       mosquitto-norte: { condition: service_healthy }
       mosquitto-sul: { condition: service_healthy }
