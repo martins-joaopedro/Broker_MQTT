@@ -52,8 +52,22 @@ class Broker:
     def _on_message(self, client, userdata, msg):
         if self._parar.is_set():
             return
-
+    
         self.metrics.inc("recebidas")
+    
+        if "/sensors/" in msg.topic and msg.topic.endswith("/status"):
+            try:
+                status = json.loads(msg.payload.decode("utf-8"))
+                print(
+                    f"STATUS DO SENSOR: {status}",
+                    flush=True
+                )
+                return
+            except (ValueError, TypeError, UnicodeDecodeError) as erro:
+                print(f"STATUS INVALIDO em {msg.topic}: {erro}", flush=True)
+                self.metrics.inc("invalidas")
+                return
+    
         try:
             evento = json.loads(msg.payload.decode("utf-8"))
             if not evento_valido(evento):
@@ -62,10 +76,8 @@ class Broker:
             print(f"MENSAGEM INVALIDA em {msg.topic}: {erro}", flush=True)
             self.metrics.inc("invalidas")
             return
-
+    
         if not self.fila.add(evento):
-            # A fila contabiliza duplicatas e descartes. Não há ACK manual no
-            # Paho: QoS 1 confirma a recepção MQTT, não a entrega ao subscriber.
             return
 
     def _entregar(self):
