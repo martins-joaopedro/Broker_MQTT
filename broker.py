@@ -110,7 +110,7 @@ class Broker:
         if not self.client.is_connected():
             return False
 
-        topico = f"entrega/{evento['zone_id']}/{evento['metric_type']}"
+        topico = f"{self.cfg.delivery_prefix}/{evento['zone_id']}/{evento['metric_type']}"
         try:
             info = self.client.publish(topico, json.dumps(evento), qos=1)
             info.wait_for_publish(timeout=5)

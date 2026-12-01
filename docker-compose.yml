@@ -9,6 +9,19 @@ x-mosquitto: &mosquitto
     retries: 3
     start_period: 5s
 
+# Healthcheck e tempo de parada dos serviços G2 (/health responde 503 se o MQTT estiver fora)
+x-g2: &g2
+  build: .
+  init: true
+  stop_grace_period: 20s
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8081/health')"]
+    interval: 10s
+    timeout: 3s
+    retries: 3
+    start_period: 15s
+
 services:
   # Um servidor MQTT independente por região. Os três arquivos .conf são
   # necessários porque cada instância possui bridges com destinos diferentes.
@@ -35,61 +48,56 @@ services:
   mosquitto-centro:
     <<: *mosquitto
     container_name: mosquitto-centro
+    ports:
+      - "1885:1883"
     volumes:
       - ./mosquitto-centro.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto-centro-data:/mosquitto/data
     networks: [zone-center-net, fog-backbone-net]
 
-  # Instância G2 por zona. Todas assinam city/# e publicam em entrega/#.
+  # Instância G2 por zona. Publicam em entrega/#.
+  # ATENÇÃO: ZONE_ID e MQTT_SUB_TOPIC foram mantidos como estavam; os valores recomendados
+  # estão nos comentários (ZONE_ID do contrato e assinatura só da própria zona).
   g2-norte:
-    build: .
+    <<: *g2
     container_name: g2-norte
-    init: true
-    stop_grace_period: 15s
     environment:
       NODE_ID: node-norte
-      ZONE_ID: norte
+      ZONE_ID: norte                    # contrato: zona-norte-jf
       REGISTRY_ADDR: service-registry-norte:8500
       MQTT_HOST: mosquitto-norte
-      MQTT_SUB_TOPIC: city/#
+      MQTT_SUB_TOPIC: city/#            # recomendado: city/zona-norte-jf/telemetry/+,city/zona-norte-jf/alerts/critical
       DELIVERY_TOPIC_PREFIX: entrega
     depends_on:
       mosquitto-norte: {condition: service_healthy}
-    restart: unless-stopped
     networks: [zone-north-net, fog-backbone-net]
 
   g2-sul:
-    build: .
+    <<: *g2
     container_name: g2-sul
-    init: true
-    stop_grace_period: 15s
     environment:
       NODE_ID: node-sul
-      ZONE_ID: sul
+      ZONE_ID: sul                      # contrato: zona-sul-jf
       REGISTRY_ADDR: service-registry-sul:8500
       MQTT_HOST: mosquitto-sul
-      MQTT_SUB_TOPIC: city/#
+      MQTT_SUB_TOPIC: city/#            # recomendado: city/zona-sul-jf/telemetry/+,city/zona-sul-jf/alerts/critical
       DELIVERY_TOPIC_PREFIX: entrega
     depends_on:
       mosquitto-sul: {condition: service_healthy}
-    restart: unless-stopped
     networks: [zone-south-net, fog-backbone-net]
 
   g2-centro:
-    build: .
+    <<: *g2
     container_name: g2-centro
-    init: true
-    stop_grace_period: 15s
     environment:
       NODE_ID: node-centro
-      ZONE_ID: centro
+      ZONE_ID: centro                   # contrato: zona-centro-jf
       REGISTRY_ADDR: service-registry-centro:8500
       MQTT_HOST: mosquitto-centro
-      MQTT_SUB_TOPIC: city/#
+      MQTT_SUB_TOPIC: city/#            # recomendado: city/zona-centro-jf/telemetry/+,city/zona-centro-jf/alerts/critical
       DELIVERY_TOPIC_PREFIX: entrega
     depends_on:
       mosquitto-centro: {condition: service_healthy}
-    restart: unless-stopped
     networks: [zone-center-net, fog-backbone-net]
 
   # Estes scripts precisam existir no contexto de build (não foram enviados
@@ -132,6 +140,18 @@ services:
       mosquitto-sul: {condition: service_healthy}
     restart: "no"
     networks: [zone-south-net]
+
+  # G1 falso para testes locais: responde pelos nomes que os g2-* usam em REGISTRY_ADDR.
+  # Subir com:  docker compose --profile mock up -d mock-g1
+  mock-g1:
+    build: .
+    container_name: mock-g1
+    command: ["python", "mock_g1.py"]
+    environment: {PORT: "8500"}
+    profiles: ["mock"]
+    networks:
+      fog-backbone-net:
+        aliases: [service-registry-norte, service-registry-sul, service-registry-centro]
 
 networks: #Não é comigo
   zone-north-net: {}
