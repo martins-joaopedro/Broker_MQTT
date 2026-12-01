@@ -1,0 +1,30 @@
+# Trecho de exemplo para o nó Sul. Ajuste nomes de serviço/command ao seu compose.
+# Local (com o mock do G1):   docker compose --profile mock up -d
+# Integração real:            REGISTRY_URL=http://172.21.0.10:8500 (IP do G1 pelo G6)
+services:
+  broker-sul:
+    build: .
+    command: python main.py
+    environment:
+      MQTT_HOST: mosquitto-sul
+      ZONE_ID: zona-sul-jf              # valor do contrato, o mesmo do campo zone_id dos eventos
+      NODE_ID: g2-zona-sul-jf
+      ADVERTISE_HOST: 172.21.0.20       # IP do Mosquitto (anunciado ao G1)
+      REGISTRY_URL: "http://mock-g1:8500"
+      HTTP_PORT: "8081"
+      DELIVERY_DELAY: "0"               # 0,5 s é só para demo; sob carga o gargalo seria o delay
+    depends_on: [mosquitto-sul]
+    restart: unless-stopped
+    stop_grace_period: 20s              # SHUTDOWN_TIMEOUT (8s) + saída do G1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8081/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+
+  mock-g1:
+    build: .
+    command: python mock_g1.py
+    environment: {PORT: "8500"}
+    profiles: ["mock"]

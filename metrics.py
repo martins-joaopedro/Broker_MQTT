@@ -4,7 +4,7 @@ import threading
 class Metrics:
     """Contadores thread-safe."""
 
-    NOMES = ("recebidas", "invalidas", "duplicadas", "descartadas", "entregues")
+    NOMES = ("recebidas", "invalidas", "duplicadas", "descartadas", "entregues", "reenvios")
 
     def __init__(self):
         self._lock = threading.Lock()

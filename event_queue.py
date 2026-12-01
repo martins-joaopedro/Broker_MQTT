@@ -13,6 +13,7 @@ class EventQueue:
     - event_id repetido é ignorado (guarda só os últimos `max_vistos`).
     - Fila cheia: só um CRITICAL_ALERT entra, expulsando o NORMAL mais antigo.
     - close() impede novas entradas mas deixa esvaziar o que já está dentro.
+    - devolver() recoloca um evento que não conseguiu ser entregue (reenvio).
     """
 
     def __init__(self, max_size, max_vistos, metrics):
@@ -22,6 +23,7 @@ class EventQueue:
 
         self._heap = []
         self._ordem = itertools.count()
+        self._frente = itertools.count(1)   # ordens negativas: furam a fila dentro da mesma prioridade
         self._vistos = set()
         self._ordem_vistos = deque()
         self._fechada = False
@@ -55,6 +57,13 @@ class EventQueue:
 
             self._cond.notify()
             return True
+
+    def devolver(self, evento):
+        """Recoloca um evento cuja entrega falhou. Não passa pela deduplicação (o id já foi visto),
+        ignora o limite (é no máximo 1 evento em trânsito) e sai antes dos demais da mesma prioridade."""
+        with self._cond:
+            heapq.heappush(self._heap, (PRIO[evento["status"]], -next(self._frente), evento))
+            self._cond.notify()
 
     def _abrir_vaga(self, evento) -> bool:
         """Chamar com o lock. Só crítico pode expulsar um NORMAL (o mais antigo)."""
