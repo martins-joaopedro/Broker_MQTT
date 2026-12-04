@@ -16,7 +16,7 @@ ZONAS = list(ZONE_IDS)
 def endereco(zona):
     if EXTERNO:
         return "localhost", PORTAS_EXTERNAS[zona]
-    return f"mosquitto-{zona}", 1883
+    return f"haproxy-{zona}", 1883
 
 
 QTD = int(os.getenv("QTD", 49))   # quantidade de eventos normais
@@ -58,7 +58,8 @@ clientes = {zona: conectar(zona) for zona in ZONAS}
 def publicar(zona, topico, payload):
     info = clientes[zona].publish(topico, payload, qos=1)
     info.wait_for_publish(timeout=5)
-
+    if not info.is_published():
+        raise RuntimeError(f"Sem PUBACK de {zona} para {topico}")
 
 def pub(ev, zona):
     topico = f"smartcity/{ev['zone_id']}/{ev['metric_type']}"
@@ -89,7 +90,7 @@ print("Enviando INVALIDO (campos faltando)", flush=True)
 publicar(destino[1], topico_invalido, json.dumps({"event_id": "x", "invalid": True}))
 
 for client in clientes.values():
-    client.loop_stop()
     client.disconnect()
+    client.loop_stop()
 
 print("Sensores finalizaram", flush=True)
