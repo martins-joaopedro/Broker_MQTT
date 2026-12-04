@@ -1,17 +1,19 @@
-[] filas especificas que tao escritas no grupo
 
 
 [] testar alertas
-    [] simular alertas e atuadores receber eles 
+    [] simular alertas e atuadores receber eles     
+    [] arrumar uma forma de simular os sensores, os grupos recebendo nas filas e um grupo enviando alerta para os atuadores
 
-[] arrumar uma forma de simular os sensores, os grupos recebendo nas filas e um grupo enviando alerta para os atuadores
-
+[] filas especificas que tao escritas no grupo
+[] testar como um grupo vai se inscrever
 [] corrigir subscriber como se fosse um grupo e arrumar de consumir filas especificas
+
 
 [] ver protocolos???
 [] ver portas e nomes???
 
 
+[] testar persistencia e validar junto com failover
 [] testar redundancia e cair brokers 
     [] identificar o problema de se cair todos os brokers ele esperar o >>> ultimo <<< LB, sensor script?? 
 
