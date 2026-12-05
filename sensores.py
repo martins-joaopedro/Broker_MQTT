@@ -1,6 +1,7 @@
 """Simulador de sensores das 3 regioes (norte, sul, centro).
 
-Cada sensor publica em smartcity/{zone_id}/{metric_type} no broker da PROPRIA regiao.
+Cada sensor publica em city/{zone_id}/telemetry/{metric_type} (ou city/{zone_id}/alerts/critical,
+se CRITICAL_ALERT) no broker da PROPRIA regiao.
 Se esse broker cair (ou parar de confirmar o PUBACK), o sensor:
   1. troca para o proximo broker da lista (failover), reenviando o mesmo event_id;
   2. guarda em buffer o que nao conseguiu enviar (store-and-forward);
@@ -19,6 +20,8 @@ import time
 from collections import Counter, deque
 
 import paho.mqtt.client as mqtt
+
+import topics
 
 ZONE_IDS = {"norte": "zona-norte-jf", "sul": "zona-sul-jf", "centro": "zona-centro-jf"}
 ZONAS = list(ZONE_IDS)
@@ -190,7 +193,7 @@ class Sensor:
         Sem PUBACK, troca de broker e reenvia o MESMO event_id (pode duplicar,
         mas o G2 e os consumidores deduplicam por event_id). None = todos fora.
         """
-        topico = f"smartcity/{ev['zone_id']}/{ev['metric_type']}"
+        topico = topics.topico_de_entrada(ev)
         payload = json.dumps(ev)
         n = len(self.brokers)
         for _ in range(2 * n):

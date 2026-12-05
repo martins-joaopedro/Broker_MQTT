@@ -7,6 +7,7 @@ import paho.mqtt.client as mqtt
 from event_queue import EventQueue
 from events import evento_valido
 from metrics import Metrics
+from topics import topico_de_entrega
 
 
 class Broker:
@@ -33,8 +34,8 @@ class Broker:
         if reason_code.is_failure:
             print("Falha na conexão MQTT:", reason_code, flush=True)
             return
-        print(f"{self.cfg.node_id} conectado. Assinando {self.cfg.sub_topic}", flush=True)
-        client.subscribe(self.cfg.sub_topic, qos=1)
+        print(f"{self.cfg.node_id} conectado. Assinando {self.cfg.sub_topics}", flush=True)
+        client.subscribe([(t, 1) for t in self.cfg.sub_topics])
 
     def _on_message(self, client, userdata, msg):
         if self._parar.is_set():
@@ -69,7 +70,7 @@ class Broker:
         print("Fila processada. Consumidor encerrado.", flush=True)
 
     def _publicar(self, evento):
-        topico = f"entrega/{evento['zone_id']}/{evento['metric_type']}"
+        topico = topico_de_entrega(evento, self.cfg.delivery_prefix)
         try:
             info = self.client.publish(topico, json.dumps(evento), qos=1)
             info.wait_for_publish(timeout=5)
