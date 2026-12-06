@@ -1,0 +1,7 @@
+__pycache__/
+.pytest_cache/
+# credenciais geradas (com --dev elas sao previsiveis: se o grupo quiser commitar, remova estas linhas)
+mosquitto/credenciais.env
+mosquitto/a/conf.d/bridge.conf
+mosquitto/a/passwd
+mosquitto/b/passwd
