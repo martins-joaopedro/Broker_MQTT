@@ -1,0 +1,147 @@
+# GERADO por gerar_credenciais.py. Nao edite a mao.
+# Sem 'topic' generico: o que nao esta aqui e negado.
+
+user healthcheck
+topic read $SYS/broker/uptime
+
+user bridge
+topic read city/+/alerts/critical
+topic write city/+/alerts/critical
+topic read entrega/#
+topic write entrega/#
+topic read ack/#
+topic write ack/#
+
+user consumidor-g3
+topic read entrega/#
+
+user consumidor-g8
+topic read entrega/#
+
+user consumidor-g7
+topic write city/+/actuators/+
+topic read entrega/#
+topic read city/+/actuators/+/ack
+
+user sensor-rio-norte-1
+topic write city/norte/telemetry/#
+topic write city/norte/alerts/#
+topic write city/norte/status/sensor-rio-norte-1
+topic read ack/norte/sensor-rio-norte-1
+
+user sensor-rio-norte-2
+topic write city/norte/telemetry/#
+topic write city/norte/alerts/#
+topic write city/norte/status/sensor-rio-norte-2
+topic read ack/norte/sensor-rio-norte-2
+
+user sensor-rio-norte-3
+topic write city/norte/telemetry/#
+topic write city/norte/alerts/#
+topic write city/norte/status/sensor-rio-norte-3
+topic read ack/norte/sensor-rio-norte-3
+
+user sensor-rio-norte-4
+topic write city/norte/telemetry/#
+topic write city/norte/alerts/#
+topic write city/norte/status/sensor-rio-norte-4
+topic read ack/norte/sensor-rio-norte-4
+
+user sensor-rio-norte-5
+topic write city/norte/telemetry/#
+topic write city/norte/alerts/#
+topic write city/norte/status/sensor-rio-norte-5
+topic read ack/norte/sensor-rio-norte-5
+
+user g2-norte
+topic write entrega/#
+topic write ack/#
+topic write dlq/#
+topic read city/norte/telemetry/+
+topic read city/norte/alerts/+
+
+user atuador-sirene-norte-1
+topic read city/norte/actuators/sirene-norte-1
+topic write city/norte/actuators/sirene-norte-1/ack
+
+user sensor-rio-sul-1
+topic write city/sul/telemetry/#
+topic write city/sul/alerts/#
+topic write city/sul/status/sensor-rio-sul-1
+topic read ack/sul/sensor-rio-sul-1
+
+user sensor-rio-sul-2
+topic write city/sul/telemetry/#
+topic write city/sul/alerts/#
+topic write city/sul/status/sensor-rio-sul-2
+topic read ack/sul/sensor-rio-sul-2
+
+user sensor-rio-sul-3
+topic write city/sul/telemetry/#
+topic write city/sul/alerts/#
+topic write city/sul/status/sensor-rio-sul-3
+topic read ack/sul/sensor-rio-sul-3
+
+user sensor-rio-sul-4
+topic write city/sul/telemetry/#
+topic write city/sul/alerts/#
+topic write city/sul/status/sensor-rio-sul-4
+topic read ack/sul/sensor-rio-sul-4
+
+user sensor-rio-sul-5
+topic write city/sul/telemetry/#
+topic write city/sul/alerts/#
+topic write city/sul/status/sensor-rio-sul-5
+topic read ack/sul/sensor-rio-sul-5
+
+user g2-sul
+topic write entrega/#
+topic write ack/#
+topic write dlq/#
+topic read city/sul/telemetry/+
+topic read city/sul/alerts/+
+
+user atuador-sirene-sul-1
+topic read city/sul/actuators/sirene-sul-1
+topic write city/sul/actuators/sirene-sul-1/ack
+
+user sensor-rio-centro-1
+topic write city/centro/telemetry/#
+topic write city/centro/alerts/#
+topic write city/centro/status/sensor-rio-centro-1
+topic read ack/centro/sensor-rio-centro-1
+
+user sensor-rio-centro-2
+topic write city/centro/telemetry/#
+topic write city/centro/alerts/#
+topic write city/centro/status/sensor-rio-centro-2
+topic read ack/centro/sensor-rio-centro-2
+
+user sensor-rio-centro-3
+topic write city/centro/telemetry/#
+topic write city/centro/alerts/#
+topic write city/centro/status/sensor-rio-centro-3
+topic read ack/centro/sensor-rio-centro-3
+
+user sensor-rio-centro-4
+topic write city/centro/telemetry/#
+topic write city/centro/alerts/#
+topic write city/centro/status/sensor-rio-centro-4
+topic read ack/centro/sensor-rio-centro-4
+
+user sensor-rio-centro-5
+topic write city/centro/telemetry/#
+topic write city/centro/alerts/#
+topic write city/centro/status/sensor-rio-centro-5
+topic read ack/centro/sensor-rio-centro-5
+
+user g2-centro
+topic write entrega/#
+topic write ack/#
+topic write dlq/#
+topic read city/centro/telemetry/+
+topic read city/centro/alerts/+
+
+user atuador-sirene-centro-1
+topic read city/centro/actuators/sirene-centro-1
+topic write city/centro/actuators/sirene-centro-1/ack
