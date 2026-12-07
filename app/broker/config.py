@@ -10,7 +10,7 @@ class Config:
         self.mqtt_port = int(os.getenv("MQTT_PORT", 1883))
         self.zone_id = os.getenv("ZONE_ID", "centro")
         self.node_id = os.getenv("NODE_ID", f"g2-{self.zone_id}")
-        self.sub_topic = os.getenv("MQTT_SUB_TOPIC", "smartcity/#")
+        self.sub_topic = os.getenv("MQTT_SUB_TOPIC", "city/#")
 
         # Configuração da publicação dos eventos processados.
         self.delivery_topic_prefix = os.getenv(
