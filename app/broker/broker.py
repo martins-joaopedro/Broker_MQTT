@@ -39,8 +39,18 @@ class Broker:
             print("Falha na conexão MQTT:", reason_code, flush=True)
             return
         self._conectado.set()
-        print(f"{self.cfg.node_id} conectado. Assinando {self.cfg.sub_topic}", flush=True)
-        result, _mid = client.subscribe(self.cfg.sub_topic, qos=1)
+        
+        
+        ##################
+        print(f"{self.cfg.node_id} conectado. Assinando {self.cfg.sub_topics}", flush=True)
+        
+        ##################################      
+        result, _mid = client.subscribe([
+            (topic.strip(), 1)
+            for topic in self.cfg.sub_topics
+        ])
+        
+        
         if result != mqtt.MQTT_ERR_SUCCESS:
             print("Falha ao solicitar assinatura MQTT:", result, flush=True)
 
