@@ -19,8 +19,7 @@ CAMPOS = (
     "status",
 )
 
-
-# Caracteres que quebram (ou alteram) o tópico MQTT de entrega
+# Caracteres que quebram (ou alteram) um tópico MQTT
 _PROIBIDOS_NO_TOPICO = set("+#/\x00")
 _MAX_SEGMENTO = 128
 
@@ -29,9 +28,12 @@ def _texto_nao_vazio(valor):
     return isinstance(valor, str) and bool(valor.strip())
 
 
-def _segmento_de_topico(valor):
-    """zone_id e metric_type entram no tópico entrega/{zone_id}/{metric_type}:
-    não podem ter wildcard (+, #) nem separador (/), senão o publish falha."""
+def segmento_valido(valor) -> bool:
+    """Valor que pode virar UM nível de tópico (sem wildcard nem '/').
+
+    zone_id e metric_type entram em entrega/{zone_id}/{metric_type};
+    zone_id e sensor_id entram em ack/{zone_id}/{sensor_id}.
+    """
     return (
         _texto_nao_vazio(valor)
         and len(valor) <= _MAX_SEGMENTO
@@ -39,34 +41,42 @@ def _segmento_de_topico(valor):
     )
 
 
-def evento_valido(evento) -> bool:
-    """Valida estrutura e tipos sem impor formato específico ao timestamp."""
-    if not isinstance(evento, dict) or not all(campo in evento for campo in CAMPOS):
-        return False
+def motivo_invalido(evento):
+    """Devolve None se o evento é válido, ou o motivo (vai no ACK REJECTED e no DLQ)."""
+    if not isinstance(evento, dict):
+        return "nao_e_objeto"
 
-    for campo in ("event_id", "sensor_id", "unit"):
+    for campo in CAMPOS:
+        if campo not in evento:
+            return f"campo_ausente:{campo}"
+
+    for campo in ("event_id", "unit"):
         if not _texto_nao_vazio(evento[campo]):
-            return False
+            return f"campo_invalido:{campo}"
 
-    for campo in ("zone_id", "metric_type"):
-        if not _segmento_de_topico(evento[campo]):
-            return False
+    for campo in ("sensor_id", "zone_id", "metric_type"):
+        if not segmento_valido(evento[campo]):
+            return f"campo_invalido:{campo}"
 
     if not isinstance(evento["status"], str) or evento["status"] not in PRIO:
-        return False
+        return "campo_invalido:status"
 
     valor = evento["value"]
     if isinstance(valor, bool) or not isinstance(valor, (int, float)):
-        return False
+        return "campo_invalido:value"
     if isinstance(valor, float) and not math.isfinite(valor):
-        return False
+        return "campo_invalido:value"
 
     timestamp = evento["timestamp"]
     if isinstance(timestamp, bool) or not isinstance(timestamp, (str, int, float)):
-        return False
+        return "campo_invalido:timestamp"
     if isinstance(timestamp, str) and not timestamp.strip():
-        return False
+        return "campo_invalido:timestamp"
     if isinstance(timestamp, float) and not math.isfinite(timestamp):
-        return False
+        return "campo_invalido:timestamp"
 
-    return True
+    return None
+
+
+def evento_valido(evento) -> bool:
+    return motivo_invalido(evento) is None
