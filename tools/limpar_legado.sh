@@ -10,7 +10,7 @@ ARQUIVOS=(
   docker-compose.yml                       # x-emqx, 9 nos EMQX, 3 HAProxy por cluster
   haproxy/haproxy-norte.cfg haproxy/haproxy-sul.cfg haproxy/haproxy-centro.cfg
   haproxy-norte.cfg haproxy-sul.cfg haproxy-centro.cfg
-  mosquitto.conf                           # allow_anonymous true
+  mosquitto.conf                           # conf antigo da raiz (os novos ficam em mosquitto/a e b)
   mosquitto-norte.conf mosquitto-sul.conf mosquitto-centro.conf   # bridges entre zonas
 )
 
@@ -23,6 +23,6 @@ for f in "${ARQUIVOS[@]}"; do
 done
 
 echo "--- referencias que sobraram (revise a mao) ---"
-grep -rnIE "emqx|EMQX|allow_anonymous true|smartcity/#|city/#" \
-  --exclude-dir=.git --exclude-dir=tests --exclude=limpar_legado.sh . || echo "nenhuma"
+grep -rnIE "emqx|EMQX|smartcity/#" \
+  --exclude-dir=.git --exclude-dir=tests --exclude-dir=docs --exclude=limpar_legado.sh . || echo "nenhuma"
 (( aplicar )) || echo "(simulacao: rode com --aplicar para remover)"

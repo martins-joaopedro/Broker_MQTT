@@ -1,17 +1,17 @@
 """Consumidor por perfil (R4): G3, G7, G8 ou atuador.
 
-Cada perfil assina so os filtros que a ACL permite, usa client_id FIXO e sessao
-persistente (clean_session=False), e deduplica por event_id / command_id.
+Cada perfil assina so os filtros do seu papel, usa client_id FIXO e sessao persistente
+(clean_session=False), e deduplica por event_id / command_id. Os brokers sao anonimos:
+nao ha usuario nem senha.
 
-Exemplos (MQTT_PASSWORD vem do mosquitto/credenciais.env):
-    MQTT_PASSWORD=... python tools/subscriber.py --perfil g3
-    MQTT_PASSWORD=... python tools/subscriber.py --perfil g7 --zonas norte,sul
-    MQTT_PASSWORD=... python tools/subscriber.py --perfil atuador --atuador-id sirene-norte-1 --zonas norte
-    ... --endpoint norte=127.0.0.1:1883   (fora do Docker, com o profile dev)
+Exemplos:
+    python tools/subscriber.py --perfil g3
+    python tools/subscriber.py --perfil g7 --zonas norte,sul
+    python tools/subscriber.py --perfil atuador --atuador-id sirene-norte-1 --zonas norte
+    ... --endpoint norte=127.0.0.1:1883   (fora do Docker)
 """
 import argparse
 import json
-import os
 import signal
 import threading
 from collections import Counter, OrderedDict
@@ -20,12 +20,12 @@ import paho.mqtt.client as mqtt
 
 ZONAS = ("norte", "sul", "centro")
 
-# usuario e filtros (iguais aos da ACL em mosquitto/gerar_credenciais.py)
+# filtros de cada papel (contrato em docs/filas.md)
 PERFIS = {
-    "g3": {"usuario": "consumidor-g3", "filtros": ["entrega/#"]},
-    "g8": {"usuario": "consumidor-g8", "filtros": ["entrega/#"]},
-    "g7": {"usuario": "consumidor-g7", "filtros": ["entrega/#", "city/+/actuators/+/ack"]},
-    "atuador": {"usuario": "atuador-{id}", "filtros": ["city/{zona}/actuators/{id}"]},
+    "g3": {"filtros": ["entrega/#"]},
+    "g8": {"filtros": ["entrega/#"]},
+    "g7": {"filtros": ["entrega/#", "city/+/actuators/+/ack"]},
+    "atuador": {"filtros": ["city/{zona}/actuators/{id}"]},
 }
 
 
@@ -85,15 +85,15 @@ class Consumidor:
 
 
 # ---------------------------------------------------------------- rede
-def criar_cliente(perfil_nome, zona, host, porta, usuario, senha, atuador_id):
+def criar_cliente(perfil_nome, zona, host, porta, atuador_id):
     filtros = [f.format(zona=zona, id=atuador_id) for f in PERFIS[perfil_nome]["filtros"]]
     consumidor = Consumidor(perfil_nome, zona)
+    nome = perfil_nome + (f"-{atuador_id}" if atuador_id else "")
     client = mqtt.Client(
         mqtt.CallbackAPIVersion.VERSION2,
-        client_id=f"{usuario}-{zona}",  # fixo: o broker retoma a sessao e entrega o que ficou na fila
+        client_id=f"{nome}-{zona}",  # fixo: o broker retoma a sessao e entrega o que ficou na fila
         clean_session=False,
     )
-    client.username_pw_set(usuario, senha)
     client.reconnect_delay_set(1, 30)
 
     def on_connect(c, ud, flags, rc, props):
@@ -102,18 +102,13 @@ def criar_cliente(perfil_nome, zona, host, porta, usuario, senha, atuador_id):
             return
         for f in filtros:
             c.subscribe(f, qos=1)
-        print(f"[{zona}] {usuario} conectado (sessao anterior: {flags.session_present}) assinando {filtros}", flush=True)
-
-    def on_subscribe(c, ud, mid, reason_codes, props):
-        for rc in reason_codes:
-            if rc.is_failure:
-                print(f"[{zona}] ASSINATURA NEGADA pela ACL: {rc}", flush=True)
+        print(f"[{zona}] {nome} conectado (sessao anterior: {flags.session_present}) assinando {filtros}", flush=True)
 
     def on_message(c, ud, msg):
         for topico, payload in consumidor.processar(msg.topic, msg.payload):
             c.publish(topico, payload, qos=1)
 
-    client.on_connect, client.on_subscribe, client.on_message = on_connect, on_subscribe, on_message
+    client.on_connect, client.on_message = on_connect, on_message
     client.connect_async(host, porta)
     client.loop_start()
     return client, consumidor
@@ -139,19 +134,15 @@ def main():
 
     if args.perfil == "atuador" and not args.atuador_id:
         ap.error("o perfil atuador precisa de --atuador-id")
-    senha = os.getenv("MQTT_PASSWORD")
-    if not senha:
-        ap.error("defina MQTT_PASSWORD (veja mosquitto/credenciais.env)")
 
     zonas = [z.strip() for z in args.zonas.split(",") if z.strip()]
-    usuario = PERFIS[args.perfil]["usuario"].format(id=args.atuador_id)
     mapa = parse_endpoints(zonas, args.endpoint)
 
     parar = threading.Event()
     signal.signal(signal.SIGINT, lambda *_: parar.set())
     signal.signal(signal.SIGTERM, lambda *_: parar.set())
 
-    conexoes = [criar_cliente(args.perfil, z, *mapa[z], usuario, senha, args.atuador_id) for z in zonas]
+    conexoes = [criar_cliente(args.perfil, z, *mapa[z], args.atuador_id) for z in zonas]
     parar.wait()
 
     for client, consumidor in conexoes:
