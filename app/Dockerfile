@@ -10,6 +10,7 @@ ENV PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY --from=build /install /usr/local
 COPY *.py ./
+COPY broker/ ./broker/
 
 # forma exec: o Python recebe o SIGTERM direto (desligamento gracioso)
 CMD ["python", "main.py"]
