@@ -5,9 +5,9 @@ import time
 
 import paho.mqtt.client as mqtt
 
-from broker.event_queue import EventQueue
-from broker.events import evento_valido
-from broker.metrics import Metrics
+from .event_queue import EventQueue
+from .events import evento_valido
+from .metrics import Metrics
 
 
 class Broker:

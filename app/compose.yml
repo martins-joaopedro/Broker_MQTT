@@ -1,81 +1,91 @@
 # =============================================================================
-# G2 (Message Broker) - compose.g2.yml                              [dono: T]
+# G2 - compose.g2.yml
 #
-# Por zona: Mosquitto A (principal) + Mosquitto B (reserva) + proxy HAProxy
-# (endereço estável) + serviço G2 (Python). Segue o esboço do projeto:
-# A e B NÃO são expostos aos produtores; só o proxy (mqtt-g2) é o ponto de entrada.
+# Arquitetura por região:
+#   1 Load Balancer (HAProxy)
+#   1 Broker MQTT ativo (Mosquitto)
+#   1 Broker MQTT passivo (Mosquitto)
+#   1 Aplicação G2 (Python)
 #
-#   produtores/consumidores ──> mqtt-g2:1883 (proxy) ──> A (ativo)
-#                                                    └─> B (backup, assume se A cair)
+# Os produtores, consumidores e a aplicação G2 acessam o endereço do
+# Load Balancer. Eles não precisam conhecer diretamente os brokers.
 #
-# Subir:        copie .env.example para .env  e  docker compose -f compose.g2.yml up -d --build
-# Ferramentas:  docker compose -f compose.g2.yml --profile test up -d   (usadas por testa_failover.py)
+# IMPORTANTE:
+# - O HAProxy deve usar os aliases "broker-ativo" e "broker-passivo"
+#   definidos abaixo no arquivo ./haproxy/haproxy.cfg.
+# - O HAProxy realiza failover de conexões; ele NÃO replica mensagens,
+#   sessões ou estado MQTT entre os brokers.
+# - O broker passivo não precisa estar saudável para o HAProxy iniciar.
+#   Isso permite que o proxy suba e monitore o broker reserva.
 #
-# Convenções (a confirmar com o G6, ver docs/perguntas-g6.md):
-#   - IP final .20 = proxy (endereço estável da zona), .21 = A, .22 = B
-#   - dentro de cada rede de zona: alias "mqtt-g2" = proxy, "mosquitto-a", "mosquitto-b"
-#     (por isso os mesmos arquivos mosquitto/a e mosquitto/b e o mesmo haproxy.cfg servem às 3 zonas)
-#   - na fog-backbone-net só o proxy aparece (A e B ficam fora do alcance dos outros grupos)
-#
-# INTEGRAÇÃO COM O COMPOSE DO G6: apague o bloco "networks:" no fim (o G6 define as redes)
-# e remova as portas publicadas no host ("ports:" dos proxies; servem só para desenvolvimento).
+# Integração com o Compose do G6:
+# - Remova o bloco "networks:" no final se o G6 já declarar essas redes.
+# - Remova as portas publicadas dos Load Balancers na integração.
 # =============================================================================
 
 x-mosquitto: &mosquitto
   image: ${MOSQUITTO_IMAGE:-eclipse-mosquitto:2}
   restart: unless-stopped
-  stop_grace_period: 15s            # tempo para gravar a persistência ao parar
+  stop_grace_period: 15s
   environment:
     HEALTH_USER: ${HEALTH_USER:-}
     HEALTH_PASSWORD: ${HEALTH_PASSWORD:-}
   healthcheck:
-    # publica um ping local; usa o usuário "healthcheck" quando existe (I cria em passwd/acl)
     test:
       - CMD-SHELL
       - >-
-        AUTH=; if [ -n "$$HEALTH_USER" ]; then AUTH="-u $$HEALTH_USER -P $$HEALTH_PASSWORD"; fi;
-        mosquitto_pub -h 127.0.0.1 -p 1883 $$AUTH -t healthcheck/ping -m ok -q 1
+        AUTH=;
+        if [ -n "$$HEALTH_USER" ]; then
+          AUTH="-u $$HEALTH_USER -P $$HEALTH_PASSWORD";
+        fi;
+        mosquitto_pub -h 127.0.0.1 -p 1883 $$AUTH
+        -t healthcheck/ping -m ok -q 1
     interval: 5s
     timeout: 4s
     retries: 3
     start_period: 5s
 
 services:
-  # ============================== NORTE (zona-norte-jf) ==============================
-  mosquitto-a-norte:
+
+  # ===========================================================================
+  # REGIÃO NORTE
+  # ===========================================================================
+
+  broker-ativo-norte:
     <<: *mosquitto
-    container_name: mosquitto-a-norte
+    container_name: broker-ativo-norte
     volumes:
-      - ./mosquitto/a:/mosquitto/config:ro      # mosquitto.conf, acl, passwd: pasta do I
-      - mosq-a-norte-data:/mosquitto/data
+      - ./mosquitto/ativo:/mosquitto/config:ro
+      - mosq-ativo-norte-data:/mosquitto/data
     networks:
       zone-north-net:
-        aliases: [mosquitto-a]
+        aliases:
+          - broker-ativo
         ipv4_address: 172.20.0.21
 
-  mosquitto-b-norte:
+  broker-passivo-norte:
     <<: *mosquitto
-    container_name: mosquitto-b-norte
+    container_name: broker-passivo-norte
     volumes:
-      - ./mosquitto/b:/mosquitto/config:ro
-      - mosq-b-norte-data:/mosquitto/data
+      - ./mosquitto/passivo:/mosquitto/config:ro
+      - mosq-passivo-norte-data:/mosquitto/data
     networks:
       zone-north-net:
-        aliases: [mosquitto-b]
+        aliases:
+          - broker-passivo
         ipv4_address: 172.20.0.22
 
-  # Proxy TCP: A como principal, B como backup (proxy/haproxy.cfg). Endereço estável da zona.
-  mqtt-g2-norte:
+  load-balancer-mqtt-norte:
     image: ${HAPROXY_IMAGE:-haproxy:2.9-alpine}
-    container_name: mqtt-g2-norte
+    container_name: load-balancer-mqtt-norte
     restart: unless-stopped
     volumes:
-      - ./proxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     ports:
-      - "${PROXY_PORT_NORTE:-1883}:1883"        # só desenvolvimento (remover na integração)
+      - "${PROXY_PORT_NORTE:-1883}:1883" # Apenas desenvolvimento
     depends_on:
-      mosquitto-a-norte: {condition: service_healthy}
-      mosquitto-b-norte: {condition: service_healthy}
+      broker-ativo-norte:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8404/health || exit 1"]
       interval: 5s
@@ -84,11 +94,11 @@ services:
       start_period: 5s
     networks:
       zone-north-net:
-        aliases: [mqtt-g2]
+        aliases:
+          - mqtt-norte
         ipv4_address: 172.20.0.20
-      fog-backbone-net: {}                     # IP na backbone: definido pelo G6
+      fog-backbone-net: {}
 
-  # Serviço G2 (Python): fala com o proxy, nunca direto com A ou B.
   g2-norte:
     build: .
     container_name: g2-norte
@@ -97,62 +107,68 @@ services:
     environment:
       NODE_ID: g2-zona-norte-jf
       ZONE_ID: zona-norte-jf
-      MQTT_HOST: mqtt-g2
+      MQTT_HOST: mqtt-norte
       MQTT_PORT: "1883"
-      MQTT_USERNAME: ${G2_MQTT_USER:-}          # J: broker.py precisa ler (username_pw_set)
+      MQTT_USERNAME: ${G2_MQTT_USER:-}
       MQTT_PASSWORD: ${G2_MQTT_PASSWORD:-}
-      MQTT_SUB_TOPICS: "city/+/telemetry/+,city/+/alerts/critical"   # J: suporte a lista (R1)
+      MQTT_SUB_TOPICS: "city/+/telemetry/+,city/+/alerts/critical"
       DELIVERY_TOPIC_PREFIX: entrega
       REGISTRY_ADDR: service-registry-norte:8500
-      ADVERTISE_HOST: 172.20.0.20                    # M: endereço do PROXY anunciado ao G1
+      ADVERTISE_HOST: 172.20.0.20
     depends_on:
-      mqtt-g2-norte: {condition: service_healthy}
+      load-balancer-mqtt-norte:
+        condition: service_healthy
     restart: unless-stopped
-    networks: [zone-north-net]
+    networks:
+      - zone-north-net
 
-  # Contêiner de ferramentas (mosquitto_pub/sub) na rede da zona. Só com --profile test.
   g2-tools-norte:
     image: ${MOSQUITTO_IMAGE:-eclipse-mosquitto:2}
     container_name: g2-tools-norte
     entrypoint: ["tail", "-f", "/dev/null"]
     profiles: ["test"]
-    networks: [zone-north-net]
+    networks:
+      - zone-north-net
 
-  # ============================== SUL (zona-sul-jf) ==============================
-  mosquitto-a-sul:
+  # ===========================================================================
+  # REGIÃO SUL
+  # ===========================================================================
+
+  broker-ativo-sul:
     <<: *mosquitto
-    container_name: mosquitto-a-sul
+    container_name: broker-ativo-sul
     volumes:
-      - ./mosquitto/a:/mosquitto/config:ro      # mosquitto.conf, acl, passwd: pasta do I
-      - mosq-a-sul-data:/mosquitto/data
+      - ./mosquitto/ativo:/mosquitto/config:ro
+      - mosq-ativo-sul-data:/mosquitto/data
     networks:
       zone-south-net:
-        aliases: [mosquitto-a]
+        aliases:
+          - broker-ativo
         ipv4_address: 172.21.0.21
 
-  mosquitto-b-sul:
+  broker-passivo-sul:
     <<: *mosquitto
-    container_name: mosquitto-b-sul
+    container_name: broker-passivo-sul
     volumes:
-      - ./mosquitto/b:/mosquitto/config:ro
-      - mosq-b-sul-data:/mosquitto/data
+      - ./mosquitto/passivo:/mosquitto/config:ro
+      - mosq-passivo-sul-data:/mosquitto/data
     networks:
       zone-south-net:
-        aliases: [mosquitto-b]
+        aliases:
+          - broker-passivo
         ipv4_address: 172.21.0.22
 
-  # Proxy TCP: A como principal, B como backup (proxy/haproxy.cfg). Endereço estável da zona.
-  mqtt-g2-sul:
+  load-balancer-mqtt-sul:
     image: ${HAPROXY_IMAGE:-haproxy:2.9-alpine}
-    container_name: mqtt-g2-sul
+    container_name: load-balancer-mqtt-sul
     restart: unless-stopped
     volumes:
-      - ./proxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     ports:
-      - "${PROXY_PORT_SUL:-1884}:1883"        # só desenvolvimento (remover na integração)
+      - "${PROXY_PORT_SUL:-1884}:1883" # Apenas desenvolvimento
     depends_on:
-      mosquitto-a-sul: {condition: service_healthy}
-      mosquitto-b-sul: {condition: service_healthy}
+      broker-ativo-sul:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8404/health || exit 1"]
       interval: 5s
@@ -161,11 +177,11 @@ services:
       start_period: 5s
     networks:
       zone-south-net:
-        aliases: [mqtt-g2]
+        aliases:
+          - mqtt-sul
         ipv4_address: 172.21.0.20
-      fog-backbone-net: {}                     # IP na backbone: definido pelo G6
+      fog-backbone-net: {}
 
-  # Serviço G2 (Python): fala com o proxy, nunca direto com A ou B.
   g2-sul:
     build: .
     container_name: g2-sul
@@ -174,62 +190,68 @@ services:
     environment:
       NODE_ID: g2-zona-sul-jf
       ZONE_ID: zona-sul-jf
-      MQTT_HOST: mqtt-g2
+      MQTT_HOST: mqtt-sul
       MQTT_PORT: "1883"
-      MQTT_USERNAME: ${G2_MQTT_USER:-}          # J: broker.py precisa ler (username_pw_set)
+      MQTT_USERNAME: ${G2_MQTT_USER:-}
       MQTT_PASSWORD: ${G2_MQTT_PASSWORD:-}
-      MQTT_SUB_TOPICS: "city/+/telemetry/+,city/+/alerts/critical"   # J: suporte a lista (R1)
+      MQTT_SUB_TOPICS: "city/+/telemetry/+,city/+/alerts/critical"
       DELIVERY_TOPIC_PREFIX: entrega
       REGISTRY_ADDR: service-registry-sul:8500
-      ADVERTISE_HOST: 172.21.0.20                    # M: endereço do PROXY anunciado ao G1
+      ADVERTISE_HOST: 172.21.0.20
     depends_on:
-      mqtt-g2-sul: {condition: service_healthy}
+      load-balancer-mqtt-sul:
+        condition: service_healthy
     restart: unless-stopped
-    networks: [zone-south-net]
+    networks:
+      - zone-south-net
 
-  # Contêiner de ferramentas (mosquitto_pub/sub) na rede da zona. Só com --profile test.
   g2-tools-sul:
     image: ${MOSQUITTO_IMAGE:-eclipse-mosquitto:2}
     container_name: g2-tools-sul
     entrypoint: ["tail", "-f", "/dev/null"]
     profiles: ["test"]
-    networks: [zone-south-net]
+    networks:
+      - zone-south-net
 
-  # ============================== CENTRO (zona-centro-jf) ==============================
-  mosquitto-a-centro:
+  # ===========================================================================
+  # REGIÃO CENTRO
+  # ===========================================================================
+
+  broker-ativo-centro:
     <<: *mosquitto
-    container_name: mosquitto-a-centro
+    container_name: broker-ativo-centro
     volumes:
-      - ./mosquitto/a:/mosquitto/config:ro      # mosquitto.conf, acl, passwd: pasta do I
-      - mosq-a-centro-data:/mosquitto/data
+      - ./mosquitto/ativo:/mosquitto/config:ro
+      - mosq-ativo-centro-data:/mosquitto/data
     networks:
       zone-center-net:
-        aliases: [mosquitto-a]
+        aliases:
+          - broker-ativo
         ipv4_address: 172.24.0.21
 
-  mosquitto-b-centro:
+  broker-passivo-centro:
     <<: *mosquitto
-    container_name: mosquitto-b-centro
+    container_name: broker-passivo-centro
     volumes:
-      - ./mosquitto/b:/mosquitto/config:ro
-      - mosq-b-centro-data:/mosquitto/data
+      - ./mosquitto/passivo:/mosquitto/config:ro
+      - mosq-passivo-centro-data:/mosquitto/data
     networks:
       zone-center-net:
-        aliases: [mosquitto-b]
+        aliases:
+          - broker-passivo
         ipv4_address: 172.24.0.22
 
-  # Proxy TCP: A como principal, B como backup (proxy/haproxy.cfg). Endereço estável da zona.
-  mqtt-g2-centro:
+  load-balancer-mqtt-centro:
     image: ${HAPROXY_IMAGE:-haproxy:2.9-alpine}
-    container_name: mqtt-g2-centro
+    container_name: load-balancer-mqtt-centro
     restart: unless-stopped
     volumes:
-      - ./proxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     ports:
-      - "${PROXY_PORT_CENTRO:-1885}:1883"        # só desenvolvimento (remover na integração)
+      - "${PROXY_PORT_CENTRO:-1885}:1883" # Apenas desenvolvimento
     depends_on:
-      mosquitto-a-centro: {condition: service_healthy}
-      mosquitto-b-centro: {condition: service_healthy}
+      broker-ativo-centro:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8404/health || exit 1"]
       interval: 5s
@@ -238,11 +260,11 @@ services:
       start_period: 5s
     networks:
       zone-center-net:
-        aliases: [mqtt-g2]
+        aliases:
+          - mqtt-centro
         ipv4_address: 172.24.0.20
-      fog-backbone-net: {}                     # IP na backbone: definido pelo G6
+      fog-backbone-net: {}
 
-  # Serviço G2 (Python): fala com o proxy, nunca direto com A ou B.
   g2-centro:
     build: .
     container_name: g2-centro
@@ -251,51 +273,63 @@ services:
     environment:
       NODE_ID: g2-zona-centro-jf
       ZONE_ID: zona-centro-jf
-      MQTT_HOST: mqtt-g2
+      MQTT_HOST: mqtt-centro
       MQTT_PORT: "1883"
-      MQTT_USERNAME: ${G2_MQTT_USER:-}          # J: broker.py precisa ler (username_pw_set)
+      MQTT_USERNAME: ${G2_MQTT_USER:-}
       MQTT_PASSWORD: ${G2_MQTT_PASSWORD:-}
-      MQTT_SUB_TOPICS: "city/+/telemetry/+,city/+/alerts/critical"   # J: suporte a lista (R1)
+      MQTT_SUB_TOPICS: "city/+/telemetry/+,city/+/alerts/critical"
       DELIVERY_TOPIC_PREFIX: entrega
       REGISTRY_ADDR: service-registry-centro:8500
-      ADVERTISE_HOST: 172.24.0.20                    # M: endereço do PROXY anunciado ao G1
+      ADVERTISE_HOST: 172.24.0.20
     depends_on:
-      mqtt-g2-centro: {condition: service_healthy}
+      load-balancer-mqtt-centro:
+        condition: service_healthy
     restart: unless-stopped
-    networks: [zone-center-net]
+    networks:
+      - zone-center-net
 
-  # Contêiner de ferramentas (mosquitto_pub/sub) na rede da zona. Só com --profile test.
   g2-tools-centro:
     image: ${MOSQUITTO_IMAGE:-eclipse-mosquitto:2}
     container_name: g2-tools-centro
     entrypoint: ["tail", "-f", "/dev/null"]
     profiles: ["test"]
-    networks: [zone-center-net]
+    networks:
+      - zone-center-net
 
-# --- REDES (bloco do G6: apague na integração) ---------------------------------
-# Sub-redes do G6; a do centro é PROVISÓRIA (o G6 ainda não definiu o bairro Centro).
+# =============================================================================
+# REDES
+# Na integração, estas redes devem ser substituídas pelas definições do G6.
+# =============================================================================
+
 networks:
   zone-north-net:
     ipam:
       config:
         - subnet: 172.20.0.0/16
+
   zone-south-net:
     ipam:
       config:
         - subnet: 172.21.0.0/16
+
   zone-center-net:
     ipam:
       config:
         - subnet: 172.24.0.0/16
+
   fog-backbone-net:
     ipam:
       config:
         - subnet: 172.22.0.0/16
 
+# =============================================================================
+# VOLUMES PERSISTENTES DOS BROKERS
+# =============================================================================
+
 volumes:
-  mosq-a-norte-data:
-  mosq-b-norte-data:
-  mosq-a-sul-data:
-  mosq-b-sul-data:
-  mosq-a-centro-data:
-  mosq-b-centro-data:
+  mosq-ativo-norte-data:
+  mosq-passivo-norte-data:
+  mosq-ativo-sul-data:
+  mosq-passivo-sul-data:
+  mosq-ativo-centro-data:
+  mosq-passivo-centro-data:
