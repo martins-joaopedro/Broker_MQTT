@@ -3,7 +3,7 @@ import itertools
 import threading
 from collections import deque
 
-from aaaaa.broker.events import PRIO
+from broker.events import PRIO
 
 
 class EventQueue:
