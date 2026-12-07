@@ -3,7 +3,7 @@ import json
 import time
 import uuid
 
-from mqtt_helpers import Cliente, endpoint
+from aaaaa.tests.mqtt_helpers import Cliente, endpoint
 
 
 def test_consumidor_recebe_pendente_ao_voltar():

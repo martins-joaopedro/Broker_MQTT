@@ -5,7 +5,7 @@
 import time
 import uuid
 
-from mqtt_helpers import Cliente, endpoint
+from aaaaa.tests.mqtt_helpers import Cliente, endpoint
 
 
 def test_bridge_uma_vez_em_cada_lado_sem_laco():

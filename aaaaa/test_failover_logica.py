@@ -9,7 +9,7 @@ Rodar:  python -m pytest test_failover_logica.py
 import json
 import subprocess
 
-import testa_failover as tf
+import aaaaa.tests.testa_failover as tf
 
 
 class AmbienteFalso:
