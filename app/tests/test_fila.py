@@ -1,6 +1,6 @@
 """EventQueue: prioridade, deduplicacao por estado (PENDENTE/ENTREGUE) e descarte. Substitui test_event_queue.py."""
-from event_queue import ACEITO, CHEIA, DUPLICADO_ENTREGUE, DUPLICADO_PENDENTE, EventQueue
-from metrics import Metrics
+from aaaaa.broker.event_queue import ACEITO, CHEIA, DUPLICADO_ENTREGUE, DUPLICADO_PENDENTE, EventQueue
+from aaaaa.broker.metrics import Metrics
 
 
 def ev(i, status="NORMAL"):

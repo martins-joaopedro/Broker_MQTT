@@ -5,9 +5,9 @@ import time
 
 import pytest
 
-from broker import Broker
-from config import Config
-from events import evento_valido
+from aaaaa.broker.broker import Broker
+from aaaaa.broker.config import Config
+from aaaaa.broker.events import evento_valido
 
 TOPICO = "city/norte/telemetry/river_level_cm"
 
