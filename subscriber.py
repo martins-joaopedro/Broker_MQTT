@@ -42,6 +42,10 @@ GRUPOS = {
     "G7": ["entrega/#"],
 }
 
+# entrega/# recebe eventos processados pelo G2.
+# regional/# recebe alertas encaminhados pelas bridges entre regiões.
+TOPICOS = (("entrega/#", 1), ("regional/#", 1))
+MAX_EVENTOS_VISTOS = 10000
 parar = threading.Event()
 
 
