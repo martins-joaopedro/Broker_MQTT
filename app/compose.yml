@@ -1,91 +1,69 @@
 # =============================================================================
-# G2 - compose.g2.yml
-#
-# Arquitetura por região:
-#   1 Load Balancer (HAProxy)
-#   1 Broker MQTT ativo (Mosquitto)
-#   1 Broker MQTT passivo (Mosquitto)
-#   1 Aplicação G2 (Python)
-#
-# Os produtores, consumidores e a aplicação G2 acessam o endereço do
-# Load Balancer. Eles não precisam conhecer diretamente os brokers.
-#
-# IMPORTANTE:
-# - O HAProxy deve usar os aliases "broker-ativo" e "broker-passivo"
-#   definidos abaixo no arquivo ./haproxy/haproxy.cfg.
-# - O HAProxy realiza failover de conexões; ele NÃO replica mensagens,
-#   sessões ou estado MQTT entre os brokers.
-# - O broker passivo não precisa estar saudável para o HAProxy iniciar.
-#   Isso permite que o proxy suba e monitore o broker reserva.
-#
-# Integração com o Compose do G6:
-# - Remova o bloco "networks:" no final se o G6 já declarar essas redes.
-# - Remova as portas publicadas dos Load Balancers na integração.
+# G2 - compose.yml (3 brokers por zona + proxy com líder pegajoso)
 # =============================================================================
 
 x-mosquitto: &mosquitto
   image: ${MOSQUITTO_IMAGE:-eclipse-mosquitto:2}
   restart: unless-stopped
   stop_grace_period: 15s
-  environment:
-    HEALTH_USER: ${HEALTH_USER:-}
-    HEALTH_PASSWORD: ${HEALTH_PASSWORD:-}
   healthcheck:
-    test:
-      - CMD-SHELL
-      - >-
-        AUTH=;
-        if [ -n "$$HEALTH_USER" ]; then
-          AUTH="-u $$HEALTH_USER -P $$HEALTH_PASSWORD";
-        fi;
-        mosquitto_pub -h 127.0.0.1 -p 1883 $$AUTH
-        -t healthcheck/ping -m ok -q 1
+    test: ["CMD-SHELL", "mosquitto_pub -h 127.0.0.1 -p 1883 -t healthcheck/ping -m ok -q 1 || exit 1"]
     interval: 5s
-    timeout: 4s
+    timeout: 3s
     retries: 3
     start_period: 5s
 
 services:
 
   # ===========================================================================
-  # REGIÃO NORTE
+  # REGIAO NORTE
   # ===========================================================================
 
-  broker-ativo-norte:
+  broker-norte-1:
     <<: *mosquitto
-    container_name: broker-ativo-norte
+    container_name: broker-norte-1
     volumes:
-      - ./mosquitto/ativo:/mosquitto/config:ro
-      - mosq-ativo-norte-data:/mosquitto/data
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/broker-1/conf.d:/mosquitto/config/conf.d:ro
+      - broker-norte-1-data:/mosquitto/data
     networks:
       zone-north-net:
-        aliases:
-          - broker-ativo
-        ipv4_address: 172.20.0.21
+        aliases: [broker-1]
 
-  broker-passivo-norte:
+  broker-norte-2:
     <<: *mosquitto
-    container_name: broker-passivo-norte
+    container_name: broker-norte-2
     volumes:
-      - ./mosquitto/passivo:/mosquitto/config:ro
-      - mosq-passivo-norte-data:/mosquitto/data
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/broker-2/conf.d:/mosquitto/config/conf.d:ro
+      - broker-norte-2-data:/mosquitto/data
     networks:
       zone-north-net:
-        aliases:
-          - broker-passivo
-        ipv4_address: 172.20.0.22
+        aliases: [broker-2]
 
-  load-balancer-mqtt-norte:
+  broker-norte-3:
+    <<: *mosquitto
+    container_name: broker-norte-3
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/broker-3/conf.d:/mosquitto/config/conf.d:ro
+      - broker-norte-3-data:/mosquitto/data
+    networks:
+      zone-north-net:
+        aliases: [broker-3]
+
+  proxy-norte:
     image: ${HAPROXY_IMAGE:-haproxy:2.9-alpine}
-    container_name: load-balancer-mqtt-norte
+    container_name: proxy-norte
     restart: unless-stopped
     volumes:
       - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     ports:
-      - "${PROXY_PORT_NORTE:-1883}:1883" # Apenas desenvolvimento
+      - "${PROXY_PORT_NORTE:-1883}:1883"
     depends_on:
-      broker-ativo-norte:
-        condition: service_healthy
+      - broker-norte-1
+      - broker-norte-2
+      - broker-norte-3
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8404/health || exit 1"]
       interval: 5s
@@ -94,9 +72,7 @@ services:
       start_period: 5s
     networks:
       zone-north-net:
-        aliases:
-          - mqtt-norte
-        ipv4_address: 172.20.0.20
+        aliases: [mqtt-norte]
       fog-backbone-net: {}
 
   g2-norte:
@@ -109,14 +85,11 @@ services:
       ZONE_ID: zona-norte-jf
       MQTT_HOST: mqtt-norte
       MQTT_PORT: "1883"
-      MQTT_USERNAME: ${G2_MQTT_USER:-}
-      MQTT_PASSWORD: ${G2_MQTT_PASSWORD:-}
       MQTT_SUB_TOPICS: "city/+/telemetry/+,city/+/alerts/critical"
       DELIVERY_TOPIC_PREFIX: entrega
       REGISTRY_ADDR: service-registry-norte:8500
-      ADVERTISE_HOST: 172.20.0.20
     depends_on:
-      load-balancer-mqtt-norte:
+      proxy-norte:
         condition: service_healthy
     restart: unless-stopped
     networks:
@@ -131,44 +104,54 @@ services:
       - zone-north-net
 
   # ===========================================================================
-  # REGIÃO SUL
+  # REGIAO SUL
   # ===========================================================================
 
-  broker-ativo-sul:
+  broker-sul-1:
     <<: *mosquitto
-    container_name: broker-ativo-sul
+    container_name: broker-sul-1
     volumes:
-      - ./mosquitto/ativo:/mosquitto/config:ro
-      - mosq-ativo-sul-data:/mosquitto/data
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/broker-1/conf.d:/mosquitto/config/conf.d:ro
+      - broker-sul-1-data:/mosquitto/data
     networks:
       zone-south-net:
-        aliases:
-          - broker-ativo
-        ipv4_address: 172.21.0.21
+        aliases: [broker-1]
 
-  broker-passivo-sul:
+  broker-sul-2:
     <<: *mosquitto
-    container_name: broker-passivo-sul
+    container_name: broker-sul-2
     volumes:
-      - ./mosquitto/passivo:/mosquitto/config:ro
-      - mosq-passivo-sul-data:/mosquitto/data
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/broker-2/conf.d:/mosquitto/config/conf.d:ro
+      - broker-sul-2-data:/mosquitto/data
     networks:
       zone-south-net:
-        aliases:
-          - broker-passivo
-        ipv4_address: 172.21.0.22
+        aliases: [broker-2]
 
-  load-balancer-mqtt-sul:
+  broker-sul-3:
+    <<: *mosquitto
+    container_name: broker-sul-3
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/broker-3/conf.d:/mosquitto/config/conf.d:ro
+      - broker-sul-3-data:/mosquitto/data
+    networks:
+      zone-south-net:
+        aliases: [broker-3]
+
+  proxy-sul:
     image: ${HAPROXY_IMAGE:-haproxy:2.9-alpine}
-    container_name: load-balancer-mqtt-sul
+    container_name: proxy-sul
     restart: unless-stopped
     volumes:
       - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     ports:
-      - "${PROXY_PORT_SUL:-1884}:1883" # Apenas desenvolvimento
+      - "${PROXY_PORT_SUL:-1884}:1883"
     depends_on:
-      broker-ativo-sul:
-        condition: service_healthy
+      - broker-sul-1
+      - broker-sul-2
+      - broker-sul-3
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8404/health || exit 1"]
       interval: 5s
@@ -177,9 +160,7 @@ services:
       start_period: 5s
     networks:
       zone-south-net:
-        aliases:
-          - mqtt-sul
-        ipv4_address: 172.21.0.20
+        aliases: [mqtt-sul]
       fog-backbone-net: {}
 
   g2-sul:
@@ -192,14 +173,11 @@ services:
       ZONE_ID: zona-sul-jf
       MQTT_HOST: mqtt-sul
       MQTT_PORT: "1883"
-      MQTT_USERNAME: ${G2_MQTT_USER:-}
-      MQTT_PASSWORD: ${G2_MQTT_PASSWORD:-}
       MQTT_SUB_TOPICS: "city/+/telemetry/+,city/+/alerts/critical"
       DELIVERY_TOPIC_PREFIX: entrega
       REGISTRY_ADDR: service-registry-sul:8500
-      ADVERTISE_HOST: 172.21.0.20
     depends_on:
-      load-balancer-mqtt-sul:
+      proxy-sul:
         condition: service_healthy
     restart: unless-stopped
     networks:
@@ -214,44 +192,54 @@ services:
       - zone-south-net
 
   # ===========================================================================
-  # REGIÃO CENTRO
+  # REGIAO CENTRO
   # ===========================================================================
 
-  broker-ativo-centro:
+  broker-centro-1:
     <<: *mosquitto
-    container_name: broker-ativo-centro
+    container_name: broker-centro-1
     volumes:
-      - ./mosquitto/ativo:/mosquitto/config:ro
-      - mosq-ativo-centro-data:/mosquitto/data
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/broker-1/conf.d:/mosquitto/config/conf.d:ro
+      - broker-centro-1-data:/mosquitto/data
     networks:
       zone-center-net:
-        aliases:
-          - broker-ativo
-        ipv4_address: 172.24.0.21
+        aliases: [broker-1]
 
-  broker-passivo-centro:
+  broker-centro-2:
     <<: *mosquitto
-    container_name: broker-passivo-centro
+    container_name: broker-centro-2
     volumes:
-      - ./mosquitto/passivo:/mosquitto/config:ro
-      - mosq-passivo-centro-data:/mosquitto/data
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/broker-2/conf.d:/mosquitto/config/conf.d:ro
+      - broker-centro-2-data:/mosquitto/data
     networks:
       zone-center-net:
-        aliases:
-          - broker-passivo
-        ipv4_address: 172.24.0.22
+        aliases: [broker-2]
 
-  load-balancer-mqtt-centro:
+  broker-centro-3:
+    <<: *mosquitto
+    container_name: broker-centro-3
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/broker-3/conf.d:/mosquitto/config/conf.d:ro
+      - broker-centro-3-data:/mosquitto/data
+    networks:
+      zone-center-net:
+        aliases: [broker-3]
+
+  proxy-centro:
     image: ${HAPROXY_IMAGE:-haproxy:2.9-alpine}
-    container_name: load-balancer-mqtt-centro
+    container_name: proxy-centro
     restart: unless-stopped
     volumes:
       - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     ports:
-      - "${PROXY_PORT_CENTRO:-1885}:1883" # Apenas desenvolvimento
+      - "${PROXY_PORT_CENTRO:-1885}:1883"
     depends_on:
-      broker-ativo-centro:
-        condition: service_healthy
+      - broker-centro-1
+      - broker-centro-2
+      - broker-centro-3
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8404/health || exit 1"]
       interval: 5s
@@ -260,9 +248,7 @@ services:
       start_period: 5s
     networks:
       zone-center-net:
-        aliases:
-          - mqtt-centro
-        ipv4_address: 172.24.0.20
+        aliases: [mqtt-centro]
       fog-backbone-net: {}
 
   g2-centro:
@@ -275,14 +261,11 @@ services:
       ZONE_ID: zona-centro-jf
       MQTT_HOST: mqtt-centro
       MQTT_PORT: "1883"
-      MQTT_USERNAME: ${G2_MQTT_USER:-}
-      MQTT_PASSWORD: ${G2_MQTT_PASSWORD:-}
       MQTT_SUB_TOPICS: "city/+/telemetry/+,city/+/alerts/critical"
       DELIVERY_TOPIC_PREFIX: entrega
       REGISTRY_ADDR: service-registry-centro:8500
-      ADVERTISE_HOST: 172.24.0.20
     depends_on:
-      load-balancer-mqtt-centro:
+      proxy-centro:
         condition: service_healthy
     restart: unless-stopped
     networks:
@@ -295,11 +278,6 @@ services:
     profiles: ["test"]
     networks:
       - zone-center-net
-
-# =============================================================================
-# REDES
-# Na integração, estas redes devem ser substituídas pelas definições do G6.
-# =============================================================================
 
 networks:
   zone-north-net:
@@ -322,14 +300,13 @@ networks:
       config:
         - subnet: 172.22.0.0/16
 
-# =============================================================================
-# VOLUMES PERSISTENTES DOS BROKERS
-# =============================================================================
-
 volumes:
-  mosq-ativo-norte-data:
-  mosq-passivo-norte-data:
-  mosq-ativo-sul-data:
-  mosq-passivo-sul-data:
-  mosq-ativo-centro-data:
-  mosq-passivo-centro-data:
+  broker-norte-1-data:
+  broker-norte-2-data:
+  broker-norte-3-data:
+  broker-sul-1-data:
+  broker-sul-2-data:
+  broker-sul-3-data:
+  broker-centro-1-data:
+  broker-centro-2-data:
+  broker-centro-3-data:
