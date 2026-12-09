@@ -1,0 +1,87 @@
+# =============================================================================
+# compose.teste.yml  (override do compose.g2.yml: usa as mesmas redes e o mesmo projeto)
+#
+#   docker compose -f compose.g2.yml -f compose.teste.yml up -d --build
+#   painel:  http://localhost:8080
+#   logs:    docker compose -f compose.g2.yml -f compose.teste.yml logs -f sensor-norte grupo-norte atuador-norte
+#
+# Para outra região (sul, centro): copie os 4 serviços, troque "norte" pelo nome da
+# região, ZONE_ID (zona-sul-jf), ZONA, MQTT_HOST (mqtt-sul), a rede e a porta do painel.
+#
+# ATENÇÃO: o painel monta o docker.sock para os botões de parar/subir containers.
+# Isso dá controle total do Docker a esse container: use só em ambiente de teste.
+# =============================================================================
+
+x-sim: &sim
+  image: fognet-sim:teste
+  build:
+    context: .
+    dockerfile_inline: |
+      FROM python:3.12-slim
+      RUN pip install --no-cache-dir paho-mqtt==2.1.0
+      COPY sim.py /sim.py
+      CMD ["python", "-u", "/sim.py"]
+  init: true
+  restart: unless-stopped
+
+services:
+  sensor-norte:
+    <<: *sim
+    container_name: sensor-norte
+    environment:
+      ROLE: sensor
+      NAME: sensor-rio-norte-01
+      ZONE_ID: zona-norte-jf
+      MQTT_HOST: mqtt-norte
+      INTERVAL: "2"       # segundos entre eventos
+      P_WARN: "22"        # % de WARNING
+      P_CRIT: "8"         # % de CRITICAL_ALERT
+    depends_on:
+      load-balancer-mqtt-norte:
+        condition: service_healthy
+    networks: [zone-north-net]
+
+  atuador-norte:
+    <<: *sim
+    container_name: atuador-norte
+    environment:
+      ROLE: atuador
+      ACTUATOR_ID: act-sirene-01
+      ZONE_ID: zona-norte-jf
+      MQTT_HOST: mqtt-norte
+    depends_on:
+      load-balancer-mqtt-norte:
+        condition: service_healthy
+    networks: [zone-north-net]
+
+  grupo-norte:
+    <<: *sim
+    container_name: grupo-norte
+    environment:
+      ROLE: grupo
+      NAME: g7-sim-norte
+      ACTUATOR_ID: act-sirene-01
+      ZONE_ID: zona-norte-jf
+      MQTT_HOST: mqtt-norte
+      TRIGGER_STATUSES: "WARNING,CRITICAL_ALERT"
+    depends_on:
+      load-balancer-mqtt-norte:
+        condition: service_healthy
+    networks: [zone-north-net]
+
+  painel-norte:
+    <<: *sim
+    container_name: painel-norte
+    environment:
+      ROLE: painel
+      ZONE_ID: zona-norte-jf
+      ZONA: norte
+      MQTT_HOST: mqtt-norte
+    ports:
+      - "${PAINEL_PORT:-8080}:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      load-balancer-mqtt-norte:
+        condition: service_healthy
+    networks: [zone-north-net]

@@ -1,5 +1,5 @@
 # =============================================================================
-# G2 - compose.g2.yml
+# G2 - compose.yml
 #
 # Arquitetura por região:
 #   1 Load Balancer (HAProxy)
@@ -17,6 +17,14 @@
 #   sessões ou estado MQTT entre os brokers.
 # - O broker passivo não precisa estar saudável para o HAProxy iniciar.
 #   Isso permite que o proxy suba e monitore o broker reserva.
+#
+# ACL (lista de tópicos permitidos):
+# - Arquivo ÚNICO em ./mosquitto/acl.conf, montado nos 6 brokers em
+#   /mosquitto/acl.conf (fora de /mosquitto/config, que é montado como :ro).
+# - Os dois mosquitto.conf (ativo e passivo) precisam ter:
+#       acl_file /mosquitto/acl.conf
+# - O arquivo precisa existir ANTES do "up"; se não existir, o Docker cria uma
+#   pasta com esse nome e o Mosquitto não sobe.
 #
 # Integração com o Compose do G6:
 # - Remova o bloco "networks:" no final se o G6 já declarar essas redes.
@@ -56,6 +64,7 @@ services:
     container_name: broker-ativo-norte
     volumes:
       - ./mosquitto/ativo:/mosquitto/config:ro
+      - ./mosquitto/acl.conf:/mosquitto/acl.conf:ro
       - mosq-ativo-norte-data:/mosquitto/data
     networks:
       zone-north-net:
@@ -68,6 +77,7 @@ services:
     container_name: broker-passivo-norte
     volumes:
       - ./mosquitto/passivo:/mosquitto/config:ro
+      - ./mosquitto/acl.conf:/mosquitto/acl.conf:ro
       - mosq-passivo-norte-data:/mosquitto/data
     networks:
       zone-north-net:
@@ -139,6 +149,7 @@ services:
     container_name: broker-ativo-sul
     volumes:
       - ./mosquitto/ativo:/mosquitto/config:ro
+      - ./mosquitto/acl.conf:/mosquitto/acl.conf:ro
       - mosq-ativo-sul-data:/mosquitto/data
     networks:
       zone-south-net:
@@ -151,6 +162,7 @@ services:
     container_name: broker-passivo-sul
     volumes:
       - ./mosquitto/passivo:/mosquitto/config:ro
+      - ./mosquitto/acl.conf:/mosquitto/acl.conf:ro
       - mosq-passivo-sul-data:/mosquitto/data
     networks:
       zone-south-net:
@@ -222,6 +234,7 @@ services:
     container_name: broker-ativo-centro
     volumes:
       - ./mosquitto/ativo:/mosquitto/config:ro
+      - ./mosquitto/acl.conf:/mosquitto/acl.conf:ro
       - mosq-ativo-centro-data:/mosquitto/data
     networks:
       zone-center-net:
@@ -234,6 +247,7 @@ services:
     container_name: broker-passivo-centro
     volumes:
       - ./mosquitto/passivo:/mosquitto/config:ro
+      - ./mosquitto/acl.conf:/mosquitto/acl.conf:ro
       - mosq-passivo-centro-data:/mosquitto/data
     networks:
       zone-center-net:
