@@ -1,9 +1,9 @@
 # =============================================================================
-# compose.teste.yml  (override do compose.g2.yml: usa as mesmas redes e o mesmo projeto)
+# compose-teste.yml (override do compose.yml: usa as mesmas redes e o mesmo projeto)
 #
-#   docker compose -f compose.g2.yml -f compose.teste.yml up -d --build
+#   docker compose -f compose.yml -f compose-teste.yml up -d --build
 #   painel:  http://localhost:8080
-#   logs:    docker compose -f compose.g2.yml -f compose.teste.yml logs -f sensor-norte grupo-norte atuador-norte
+#   logs:    docker compose -f compose.yml -f compose-teste.yml logs -f sensor-norte grupo-norte atuador-norte
 #
 # Para outra região (sul, centro): copie os 4 serviços, troque "norte" pelo nome da
 # região, ZONE_ID (zona-sul-jf), ZONA, MQTT_HOST (mqtt-sul), a rede e a porta do painel.
@@ -37,7 +37,7 @@ services:
       P_WARN: "22"        # % de WARNING
       P_CRIT: "8"         # % de CRITICAL_ALERT
     depends_on:
-      load-balancer-mqtt-norte:
+      proxy-norte:
         condition: service_healthy
     networks: [zone-north-net]
 
@@ -50,7 +50,7 @@ services:
       ZONE_ID: zona-norte-jf
       MQTT_HOST: mqtt-norte
     depends_on:
-      load-balancer-mqtt-norte:
+      proxy-norte:
         condition: service_healthy
     networks: [zone-north-net]
 
@@ -65,7 +65,7 @@ services:
       MQTT_HOST: mqtt-norte
       TRIGGER_STATUSES: "WARNING,CRITICAL_ALERT"
     depends_on:
-      load-balancer-mqtt-norte:
+      proxy-norte:
         condition: service_healthy
     networks: [zone-north-net]
 
@@ -82,6 +82,6 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
-      load-balancer-mqtt-norte:
+      proxy-norte:
         condition: service_healthy
     networks: [zone-north-net]

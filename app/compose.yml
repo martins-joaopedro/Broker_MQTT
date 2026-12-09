@@ -36,7 +36,7 @@ services:
     container_name: broker-norte-2
     volumes:
       - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
-            - ./mosquitto/acl.conf:/mosquitto/acl.conf:ro
+      - ./mosquitto/acl.conf:/mosquitto/acl.conf:ro
       - ./mosquitto/broker-2/conf.d:/mosquitto/config/conf.d:ro
       - broker-norte-2-data:/mosquitto/data
     networks:
