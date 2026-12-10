@@ -222,7 +222,7 @@ def grupo():
 
 # ------------------------------------------------------------------- painel
 FEED, ASSIN, TRAVA_P = collections.deque(maxlen=400), [], threading.Lock()
-CONTAINERS = [f"broker-ativo-{ZONA}", f"broker-passivo-{ZONA}", f"load-balancer-mqtt-{ZONA}", f"g2-{ZONA}"]
+CONTAINERS = [f"broker-{ZONA}-{i}" for i in range(1, 4)] + [f"proxy-{ZONA}", f"g2-{ZONA}"]
 PAINEL = {}
 
 
@@ -270,7 +270,7 @@ def cenario(nome):
         pub(f"city/{ZONE}/sensors/banana", {"x": 1})
         painel_on_message(None, None, type("M", (), {"topic": "nota/acl", "payload": json.dumps(
             {"nota": "publicado em banana e em city/.../sensors/banana: nada deve aparecer; veja 'docker logs "
-                     f"broker-ativo-{ZONA} | grep -i denied'"}).encode()}))
+                     f"broker-{ZONA}-1 | grep -i denied'"}).encode()}))
 
 
 def docker(metodo, caminho):

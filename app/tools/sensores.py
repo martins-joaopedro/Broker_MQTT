@@ -14,11 +14,11 @@ from collections import Counter
 import paho.mqtt.client as mqtt
 
 
-# Zona curta -> (zone_id, porta do HAProxy)
+# Zona curta -> (zone_id, porta MQTT do HAProxy)
 ZONAS = {
     "norte": ("zona-norte-jf", 1883),
-    "sul": ("zona-sul-jf", 1884),
-    "centro": ("zona-centro-jf", 1885),
+    "sul": ("zona-sul-jf", 1883),
+    "centro": ("zona-centro-jf", 1883),
 }
 
 METRICAS = {
@@ -475,7 +475,12 @@ def main():
     )
     parser.add_argument("--n", type=int, default=8)
     parser.add_argument("--intervalo", type=float, default=0.2)
-    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="host do proxy (padrão: sul publicado em localhost:1883; "
+        "para norte/centro, use o IP .20 da rede de zona)",
+    )
     parser.add_argument("--porta", type=int)
     parser.add_argument("--espera", type=float, default=8)
     parser.add_argument("--sem-ouvir", action="store_true")

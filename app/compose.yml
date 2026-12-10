@@ -61,8 +61,6 @@ services:
     restart: unless-stopped
     volumes:
       - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
-    ports:
-      - "${PROXY_PORT_NORTE:-1883}:1883"
     depends_on:
       - broker-norte-1
       - broker-norte-2
@@ -76,7 +74,9 @@ services:
     networks:
       zone-north-net:
         aliases: [mqtt-norte]
-      fog-backbone-net: {}
+        ipv4_address: 172.20.0.20
+      fog-backbone-net:
+        ipv4_address: 172.22.0.21
 
   g2-norte:
     build: .
@@ -153,7 +153,7 @@ services:
     volumes:
       - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     ports:
-      - "${PROXY_PORT_SUL:-1884}:1883"
+      - "1883:1883"
     depends_on:
       - broker-sul-1
       - broker-sul-2
@@ -167,7 +167,9 @@ services:
     networks:
       zone-south-net:
         aliases: [mqtt-sul]
-      fog-backbone-net: {}
+        ipv4_address: 172.21.0.20
+      fog-backbone-net:
+        ipv4_address: 172.22.0.20
 
   g2-sul:
     build: .
@@ -243,8 +245,6 @@ services:
     restart: unless-stopped
     volumes:
       - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
-    ports:
-      - "${PROXY_PORT_CENTRO:-1885}:1883"
     depends_on:
       - broker-centro-1
       - broker-centro-2
@@ -258,7 +258,9 @@ services:
     networks:
       zone-center-net:
         aliases: [mqtt-centro]
-      fog-backbone-net: {}
+        ipv4_address: 172.24.0.20
+      fog-backbone-net:
+        ipv4_address: 172.22.0.22
 
   g2-centro:
     build: .
